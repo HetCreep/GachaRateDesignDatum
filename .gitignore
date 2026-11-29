@@ -7,6 +7,11 @@ CLAUDE.local.md
 # routine `git add -A` publish it to this repo's public GitHub remote.
 .claude/
 .agents/
+# The maintainer's machine-local governance files, kept off a public repository. This repository ships no page under
+# these names (its agent rules live under .claude/, above), so nothing published is hidden by them.
+CLAUDE.md
+AGENTS.md
+MEMORY.md
 
 # Scratch/working files from agent sessions (drafts, throwaway probes). Same reasoning as
 # .claude/ above: internal, never published, and this repo has a real remote to leak onto.

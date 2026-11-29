@@ -72,7 +72,8 @@ function repo(commits, { withLib = true } = {}) {
 
 // The environment of the gate under test, a NODE child and not a git call: the sandbox environment, NODE_OPTIONS by name (a heap cap and a preload of the runner must reach it), a
 // HOME of its own, and whatever the test plants on top (a GIT_DIR a hook inherited).
-const gateEnv = (dir, extraEnv = {}) => ({ ...gitEnv(), NODE_OPTIONS: process.env.NODE_OPTIONS, HOME: dir, USERPROFILE: dir, ...extraEnv });
+// TEMP, TMP and TMPDIR are written out (the values gitEnv() already gives), so the canon's child-env census reads the sandbox by name (21i).
+const gateEnv = (dir, extraEnv = {}) => ({ ...gitEnv(), NODE_OPTIONS: process.env.NODE_OPTIONS, HOME: dir, USERPROFILE: dir, TEMP: SANDBOX, TMP: SANDBOX, TMPDIR: SANDBOX, ...extraEnv });
 
 function run(dir, args = [], input = '', extraEnv = {}, timeout = 60000) {
   const r = spawnSync(process.execPath, ['--max-old-space-size=512', path.join(dir, 'scripts', 'secret-gate.mjs'), ...args], {
@@ -481,6 +482,16 @@ test('git\'s own diagnostic is escaped in the report: a path in it that carries 
 });
 
 // A node child this file starts is capped like any harness child: a heap cap and a kill-timeout, so one runaway cannot take the machine.
+// 21i (21h D19): the word `timeout` anywhere in the call (a comment) passed; the option is read now: `timeout:` with a value other than 0, or the shorthand `timeout`,
+// in the call with its comments removed.
+const hasKillTimeout = (call) => /(?:[{,]\s*)timeout\s*(?::\s*(?!0\b)[\w.]|[,}])/.test(call.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, ''));
+test('the kill-timeout check reads the option, not the word -- RED before 21i', () => {
+  assert.equal(hasKillTimeout("{ encoding: 'utf8', timeout: 60000 })"), true);
+  assert.equal(hasKillTimeout('{ cwd: dir, input, timeout,\n env })'), true);
+  assert.equal(hasKillTimeout("{ encoding: 'utf8' /* timeout */ })"), false, 'a comment is not the option');
+  assert.equal(hasKillTimeout("{ encoding: 'utf8' } // no timeout here\n)"), false, 'a line comment is not the option');
+  assert.equal(hasKillTimeout('{ timeout: 0 })'), false, 'zero is no clock');
+});
 test('every node child this test file starts carries a heap cap and a kill-timeout', () => {
   const src = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
   const calls = [...src.matchAll(/(?:execFileSync|spawnSync|spawn)\(process\.execPath, /g)];
@@ -489,7 +500,7 @@ test('every node child this test file starts carries a heap cap and a kill-timeo
     const call = src.slice(m.index, src.indexOf('});', m.index) + 3);
     const line = src.slice(0, m.index).split('\n').length;
     assert.ok(call.includes('--max-old-space-size='), `line ${line}: no heap cap`);
-    assert.ok(/\btimeout\b/.test(call), `line ${line}: no kill-timeout`);
+    assert.ok(hasKillTimeout(call), `line ${line}: no kill-timeout`);
   }
 });
 
@@ -889,7 +900,10 @@ test('the bytes held for staged text are bounded: a text blob past the ceiling i
   assert.strictEqual(run(dir).code, 0, 'with no variable the same tree passes');
   assert.strictEqual(run(dir, [], '', { SECRET_GATE_MAX_HELD_BYTES: '999999999999' }).code, 0, 'a higher value is ignored: it cannot weaken the ceiling');
   const binary = repo([{ 'logo.png': Buffer.concat([Buffer.from([0, 1, 2, 3]), Buffer.alloc(300000, 7)]).toString('latin1'), 'README.md': 'hello\n' }]);
-  assert.strictEqual(run(binary, [], '', { SECRET_GATE_MAX_HELD_BYTES: '100000' }).code, 0, 'a binary-named binary blob is dropped as it streams and holds nothing');
+  // 21a: the ceiling is the tree's own text (the gate and the scanner this fixture commits, and README.md) plus the 8,000-byte probe, as in the held-bytes test below,
+  // never a fixed number the canon files can outgrow (100000 fell under them at 21a); a binary blob held whole would still cross it by 300 KB
+  const textOnly = fs.statSync(GATE).size + fs.statSync(LIB).size + 'hello\n'.length + 8000;
+  assert.strictEqual(run(binary, [], '', { SECRET_GATE_MAX_HELD_BYTES: String(textOnly) }).code, 0, 'a binary-named binary blob is dropped as it streams and holds nothing');
 });
 
 // t343 F5 (2026-11-18): a binary-looking NAME and a first 8,000 bytes without a NUL pattern read as wide were enough to skip a UTF-16 file whose wide text starts later: one ASCII character, then CJK text with no
@@ -968,18 +982,21 @@ test('a binary-named blob whose wide-text evidence is split across pieces, each 
 });
 
 test('the gate\'s verdict on a binary-named blob equals the whole-buffer verdict across the wide-text rule\'s thresholds and chunk edges (the oracle) -- RED before 18b', async () => {
-  const { wideKinds, looksBinary, scanBytes } = await import(pathToFileURL(LIB).href);
-  const make = (opposing, keyAt, later) => {
+  const { wideKinds, looksBinary, scanBytes, spelledHits } = await import(pathToFileURL(LIB).href);
+  const make = (opposing, keyAt, later, secret = KEY) => {
     const b = Buffer.alloc(300000, 0x41);
     b[3] = 0; // one NUL in the prefix: git's rule calls the blob binary
     for (let i = 0; i < opposing; i++) b[200 + i * 100 + (i % 2) * 2] = 0; // even positions, split between offsets 0 and 2 mod 4
-    Buffer.from('\nid ' + KEY + '\n', 'utf16le').copy(b, keyAt);
+    Buffer.from('\nid ' + secret + '\n', 'utf16le').copy(b, keyAt);
     for (let k = 0; k < later; k++) { const p = 70000 + k * 6200; b[p] = 0x7a; b[p + 1] = 0; }
     return b;
   };
   const files = {};
   for (const opposing of [0, 7, 11, 12]) for (const keyAt of [8000, 131048]) for (const later of [0, 37]) files[`b-${opposing}-${keyAt}-${later}.bin`] = make(opposing, keyAt, later);
-  const verdict = (b) => (looksBinary(b) && !wideKinds(b).length ? false : scanBytes(b, 'x').length > 0);
+  // 20f: a binary-named blob that is binary and not wide text is still searched for keys in their wide spellings, so every keyed blob above is found; keyless
+  // twins (the same bytes with a non-key in the key's place) keep the grid's other outcome
+  for (const opposing of [0, 7, 11, 12]) for (const keyAt of [8000, 131048]) files[`n-${opposing}-${keyAt}.bin`] = make(opposing, keyAt, 0, 'x'.repeat(KEY.length));
+  const verdict = (b) => (looksBinary(b) && !wideKinds(b).length ? spelledHits(b, 'x').length > 0 : scanBytes(b, 'x').length > 0);
   const names = Object.keys(files);
   const outs = {};
   for (let i = 0; i < names.length; i += 4) { // four blobs a run: the gate lists at most five matches
@@ -1050,7 +1067,7 @@ test('one line of 4,000 distinct key-shaped tokens with NULs between their chara
     "const hits = scanText(line, 'f.txt');",
     "console.log(JSON.stringify({ n: hits.length, distinct: new Set(hits.map((h) => h.fp)).size, visited }));",
   ].join('\n');
-  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000, env: { PATH: process.env.PATH } });
+  const r = spawnSync(process.execPath, ['--max-old-space-size=256', '--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000, cwd: SANDBOX, env: gitEnv() }); // 21i (21h D16): the sandbox, not PATH alone
   assert.strictEqual(r.signal, null, 'the child was killed by the safety timeout: ' + (r.error ? r.error.code : r.signal));
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
@@ -1104,7 +1121,8 @@ test('a re-read that fails leaves nothing half read: the tree is reported NOT sc
   const log = path.join(SANDBOX, 'spawn-' + Math.random().toString(36).slice(2) + '.log');
   const r = run(repo([{ 'wide.bin': witPlain(), 'other.txt': 'id ' + KEY + '\n' }]), [], '', { NODE_OPTIONS: `--import ${pathToFileURL(FAKE_PRELOAD).href}`, FAKE_CATFILE_MODE: 'second-exit1', FAKE_SPAWN_LOG: log }, 120000);
   assert.strictEqual(r.code, 1, r.out + r.err);
-  assert.match(r.out, /FAIL SECRETS: git could not read the staged files \(exit 1\); the tree was NOT scanned/);
+  // 20a (t352): the line names the file whose re-read failed; the gate still refuses the whole tree (exit 1, nothing reported as scanned), as it did before
+  assert.match(r.out, /FAIL SECRETS: git could not re-read "wide\.bin" \(exit 1\); the tree was NOT scanned/);
   assert.doesNotMatch(r.out, /tree "/, 'no file of a tree reported NOT scanned is reported as scanned or matched: ' + r.out);
   assert.doesNotMatch(r.out + r.err, /\n\s+at |TypeError/, 'no stack trace');
   assert.strictEqual(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length, 2, 'the stream ran, then the one re-read that failed');
@@ -1139,4 +1157,654 @@ test('a staged entry whose value reaches the scan as anything but its bytes fail
   assert.strictEqual(r.code, 1, r.out + r.err);
   assert.match(r.out, /FAIL SECRETS: "odd\.txt" reached the scan as something other than its bytes \(an internal error\); it was NOT scanned/);
   assert.doesNotMatch(r.out, /PASS SECRETS/);
+});
+
+// 20a (t352, the CoalWash reviewer's witness): the raw reading and a decoded reading can find one key a different number of times. In UTF-16LE text that opens with U+4161, the raw
+// reading with its NULs removed glues "aA" to the first token, which then fails its boundary: the raw reading finds only the SECOND occurrence, on line 2, and the decoded reading finds
+// both. Matching by ordinal gave that one raw hit the decoded FIRST occurrence's line, 1. A raw hit now takes a decoded line only when both readings found the key equally often.
+test('a raw hit keeps its own line when the decoded reading found the key a different number of times; equal counts still take the decoded lines -- RED before 20a (t352)', async () => {
+  const { scanBytes } = await import(pathToFileURL(LIB).href);
+  const T = 'gh' + 'p_' + 'A'.repeat(36);
+  const uneven = scanBytes(Buffer.from(String.fromCharCode(0x4161) + T + '\n' + T, 'utf16le'), 'w.txt');
+  assert.deepStrictEqual(uneven.map((h) => [h.line, h.pattern]), [[2, 'github-token']], 'the one raw hit is the second occurrence, on line 2');
+  // the equal-count control: U+0A41 is the bytes 41 0A, a line break to the raw reading only; both readings find the key once, so the raw hit (line 2) takes the decoded line, 1
+  const even = scanBytes(Buffer.from(String.fromCharCode(0x0A41) + T, 'utf16le'), 'w.txt');
+  assert.deepStrictEqual(even.map((h) => [h.line, h.pattern]), [[1, 'github-token']], 'equal counts still take the decoded line');
+});
+
+// 20b (the da5b7e9 review's M1): the equal-count rule of 20a kept a RAW line wherever the counts differed, and the raw reading counts a 0x0A byte inside a wide character as a line break,
+// so a key after such a character was named one line too low. A reported line is now the line in the DECODED text where that occurrence's bytes sit, by position: every decoded newline
+// holds a 0x0A byte the raw reading also breaks on, so each raw line lies inside one decoded line, and the merge maps a raw hit's line to it. The reviewer's two cases (U+0A41, the bytes
+// 41 0A, on line 1), the t352 case and the equal-count control above stay green. A FAKE token, built in code.
+test('a reported line is the decoded line where the occurrence sits, whatever the two readings count -- the da5b7e9 review\'s two cases, RED before 20b', async () => {
+  const { scanBytes } = await import(pathToFileURL(LIB).href);
+  const TOK = 'g' + 'hp_' + 'Zx9Q'.repeat(9);
+  const BOM = Buffer.from([0xff, 0xfe]);
+  const w = (s) => Buffer.from(s, 'utf16le');
+  const fakeFromBytes = Buffer.from(TOK, 'latin1'); // the raw reading reads these bytes as the token; the decoded reading reads CJK, on line 4
+  const NL = String.fromCharCode(0x0a41);
+  const lines = (b) => scanBytes(b, 'f.txt').map((h) => [h.line, h.pattern]);
+  // raw 2, wide 1: the real token on decoded line 2, the token-shaped bytes on decoded line 4 (raw lines 3 and 5)
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('x' + NL + 'y\nreal ' + TOK + '\nmid\n '), fakeFromBytes, w('\nend\n')])), [[2, 'github-token'], [4, 'github-token']]);
+  // raw 1, wide 2: the raw reading finds the first occurrence (decoded line 2, raw line 3); the second is glued in the raw reading
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('x' + NL + 'y\nreal ' + TOK + '\nmid\n' + String.fromCharCode(0x4e2d) + TOK + '\nend\n')])), [[2, 'github-token']]);
+  // a 0x0A byte that is the LOW byte of a unit that is not a newline (U+410A, the bytes 0A 41) breaks only the raw line: the key stays on decoded line 2
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('x' + String.fromCharCode(0x410a) + 'y\nreal ' + TOK + '\n')])), [[2, 'github-token']]);
+  // a 0A 00 pair that straddles two units (U+0A41 then U+4100, the bytes 41 0A 00 41) is no decoded newline: only an aligned unit counts
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('x' + String.fromCharCode(0x0a41, 0x4100) + 'y\nreal ' + TOK + '\n')])), [[2, 'github-token']]);
+  // 20c (the re-check's N1): a key no decoded reading holds (token-shaped bytes that decode as CJK) is mapped through the reading that fits the file: its byte-order mark's, so a
+  // UTF-16BE file names line 3 where the bytes sit (A7; reading 0, little-endian, saw no newline and named line 1); the same shape in UTF-16LE stays on line 3 (A6)
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('x' + NL + 'y\nm\n '), fakeFromBytes, w('\nend')])), [[3, 'github-token']], 'A6, little-endian');
+  assert.deepStrictEqual(lines(Buffer.concat([Buffer.from([0xfe, 0xff]), w('x' + String.fromCharCode(0x410a) + 'y\nm\n ').swap16(), fakeFromBytes, w('\nend').swap16()])), [[3, 'github-token']], 'A7, big-endian');
+  // with no byte-order mark, the reading that decodes the most newlines: the same big-endian bytes without their mark still name line 3
+  // the mark wins over a newline count: in this big-endian file four U+0A00 (the bytes 0A 00) would be newlines to a little-endian reading, which would then decode the most
+  assert.deepStrictEqual(lines(Buffer.concat([Buffer.from([0xfe, 0xff]), w('x' + String.fromCharCode(0x0a00).repeat(4) + 'y\nm\n ').swap16(), fakeFromBytes, w('\nend').swap16()])), [[3, 'github-token']], 'the mark decides');
+  // (sixteen more letters on line 2, so the rule reads it as wide text by its NULs alone; the readings at offset 1 would count the 0x0A inside U+410A as a newline)
+  assert.deepStrictEqual(lines(Buffer.concat([w('x' + String.fromCharCode(0x410a) + 'y\n' + 'm'.repeat(17) + '\n ').swap16(), fakeFromBytes, w('\nend').swap16()])), [[3, 'github-token']], 'A7 without a mark');
+  // 20d (CodeRabbit on Kolwen PR 197, thread 4642988514): a key held by a reading that does NOT fit the file (little-endian bytes appended to a big-endian file, which the
+  // little-endian reading, first in order, decodes) took that reading's line map, which counts none of the file's newlines: both occurrences were named line 1. Every raw hit is now
+  // mapped through the byte-order mark's reading whenever the file has one. UTF-16BE and UTF-32BE with a mark; the little-endian mirrors were already right, because a
+  // little-endian reading comes first. A file with NO mark keeps its key's first reading (the UTF-32 file shifted off its grid needs it), a named gap for mixed byte orders.
+  const T2 = 'gh' + 'p_' + 'A'.repeat(36);
+  const u32 = (s, little) => { const cps = [...s].map((c) => c.codePointAt(0)); const b = Buffer.alloc(cps.length * 4); cps.forEach((cp, k) => (little ? b.writeUInt32LE(cp, k * 4) : b.writeUInt32BE(cp, k * 4))); return b; };
+  const MARK = String.fromCharCode(0xfeff);
+  assert.deepStrictEqual(lines(Buffer.concat([Buffer.from([0xfe, 0xff]), w('\n ' + T2 + '\n ').swap16(), w(T2)])), [[2, 'github-token'], [3, 'github-token']], 'UTF-16BE with little-endian bytes appended');
+  assert.deepStrictEqual(lines(Buffer.concat([u32(MARK + '\n ' + T2 + '\n ', false), u32(T2, true)])), [[2, 'github-token'], [3, 'github-token']], 'UTF-32BE with little-endian bytes appended');
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, w('\n ' + T2 + '\n '), w(T2).swap16()])), [[2, 'github-token'], [3, 'github-token']], 'the UTF-16LE mirror');
+  assert.deepStrictEqual(lines(Buffer.concat([u32(MARK + '\n ' + T2 + '\n ', true), u32(T2, false)])), [[2, 'github-token'], [3, 'github-token']], 'the UTF-32LE mirror');
+  // 20e (the 6ea2246 review's L1): the mark wins only where it fits at least as well as the key's own reading, by the newlines each decodes. A big-endian mark over a
+  // little-endian body (V5), and a true mark followed by one stray byte (V9, the body at an odd offset), decode fewer newlines than the key's reading: its line stands.
+  assert.deepStrictEqual(lines(Buffer.concat([Buffer.from([0xfe, 0xff]), w('top\nmid\n ' + T2 + '\nend\n')])), [[3, 'github-token']], 'V5, a mark that lies about the body');
+  assert.deepStrictEqual(lines(Buffer.concat([BOM, Buffer.from([0x20]), w('top\n ' + T2 + '\nmid\n ' + T2 + '\n')])), [[2, 'github-token'], [4, 'github-token']], 'V9, a stray byte after a true mark');
+  // big-endian: a decoded newline is the bytes 00 0A, its 0x0A byte LAST; U+0A41 is 0A 41 there, a raw break only
+  assert.deepStrictEqual(lines(Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from('x' + NL + 'y\nreal ' + TOK + '\nmid\n', 'utf16le').swap16()])), [[2, 'github-token']]);
+});
+
+// 20e (the 6ea2246 review's M1, older than 6ea2246): a file with no byte-order mark whose big-endian part and appended little-endian part are near equal in size puts as many
+// NULs on even positions as on odd ones, so the skew test read it as no wide text at all, the scanner read it as UTF-8 with its NULs left in, and it reported NOTHING: the gate passed
+// a file that holds the key twice. 20f (the 7edf02c review's H1): such a file is NOT guessed to be wide text (a guess from NUL runs read fonts and PE files as text); its raw bytes
+// are searched for the provider keys in their four wide spellings, and only the provider patterns run on what is found. Controls: random bytes, a run of zeros, a UTF-8 file with
+// NULs on both parities, and the shapes that fooled 7edf02c, stay plain.
+test('a key in a wide spelling is reported in a file with no mark whose NULs do not skew (both byte orders balanced, or one order beside other NULs), and the gate refuses it -- RED before 20e', async () => {
+  const { scanBytes, wideKinds } = await import(pathToFileURL(LIB).href);
+  const T = 'gh' + 'p_' + 'A'.repeat(36);
+  const le16 = (s) => Buffer.from(s, 'utf16le');
+  const be16 = (s) => Buffer.from(s, 'utf16le').swap16();
+  const u32 = (s, little) => { const cps = [...s].map((c) => c.codePointAt(0)); const b = Buffer.alloc(cps.length * 4); cps.forEach((cp, k) => (little ? b.writeUInt32LE(cp, k * 4) : b.writeUInt32BE(cp, k * 4))); return b; };
+  const lines = (b) => scanBytes(b, 'f.txt').map((h) => [h.line, h.pattern]);
+  const mixed16 = Buffer.concat([be16('\n ' + T + '\n '), le16(T)]);
+  assert.deepStrictEqual(lines(mixed16), [[2, 'github-token'], [3, 'github-token']], 'UTF-16, balanced orders: both keys, each on the raw line where it sits');
+  const mixed32 = Buffer.concat([u32('\n ' + T + '\n ', false), u32(T, true)]);
+  assert.deepStrictEqual(lines(mixed32), [[2, 'github-token'], [3, 'github-token']], 'UTF-32, balanced orders: both keys');
+  // the reviewer's M-a (the 7edf02c review's M2): the big-endian part holds only short ASCII runs (a CJK character every 8 units), the key sits in the little-endian part
+  const shortWords = (n) => Array.from({ length: n }, (_, i) => 'word' + (i % 10) + 'ab' + String.fromCharCode(0x4e2d)).join('');
+  const ma = Buffer.concat([be16(shortWords(60) + '\n'), le16('\n ' + T + '\n' + 'pad '.repeat(40))]);
+  assert.deepStrictEqual(wideKinds(ma), [], 'M-a: the skew test does not read it');
+  assert.deepStrictEqual(lines(ma), [[3, 'github-token']], 'M-a: the key is reported');
+  const N = String.fromCharCode(0);
+  // one order beside other NULs: 20 even NULs (10 at offset 0 mod 4, 10 at 2) against the key's 40 odd ones, under 4 to 1, and no three of four positions full
+  const oneOrder = Buffer.concat([Buffer.from((N + 'abcde' + N + 'f').repeat(10), 'latin1'), le16(T)]);
+  assert.deepStrictEqual(wideKinds(oneOrder), [], 'one order whose NULs do not skew: not read as wide text');
+  assert.deepStrictEqual(lines(oneOrder), [[1, 'github-token']], 'one order whose NULs do not skew: the key is reported');
+  // a key glued to a word in its own spelling is not a key, here as anywhere
+  // the search runs in 1 MiB windows that overlap: a key across a window edge is found once, at its line
+  const { spelledHits } = await import(pathToFileURL(LIB).href);
+  for (const shift of [-80, -2, 0, 2]) {
+    const head = Buffer.alloc((1 << 20) + shift, 0x41);
+    for (let q = 0; q < head.length; q += 2) head[q] = 0;
+    assert.deepStrictEqual(spelledHits(Buffer.concat([head, le16(' ' + T + '\n')]), 'f').map((h) => [h.line, h.pattern]), [[1, 'github-token']], 'window edge, shift ' + shift);
+  }
+  const glued = Buffer.concat([be16('\n ' + 'pad '.repeat(10)), le16('x' + T)]); // balanced, so not read as wide text: the spelled search alone judges it
+  assert.deepStrictEqual([wideKinds(glued), lines(glued)], [[], []], 'a glued key in a wide spelling is refused like a glued plain one');
+  // the gate refuses the balanced file
+  const r = run(repo([{ 'mixed.txt': mixed16 }]));
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  assert.ok(r.out.includes('tree "mixed.txt"') && r.out.includes('github-token'), r.out);
+  // a binary-named file whose first 8,000 bytes read as binary and not wide, with the balanced text after them: the gate drops it by its prefix and
+  // judges it by the stream's counters, so those counters carry the spelled search too (RED against a gate that kept only the NUL totals)
+  const head = Buffer.alloc(9000, 0x41);
+  for (let q = 100; q < 9000; q += 101) head[q] = 0; // NULs on both parities: binary by the prefix, not wide
+  const big = Buffer.concat([head, mixed16]);
+  assert.deepStrictEqual(wideKinds(head), [], 'the prefix alone is not wide text');
+  const rb = run(repo([{ 'mixed.bin': big }]));
+  assert.strictEqual(rb.code, 1, rb.out + rb.err);
+  assert.ok(rb.out.includes('tree "mixed.bin"') && rb.out.includes('github-token'), rb.out);
+  // controls
+  let seed = 7;
+  const rnd = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) { seed = (seed * 1103515245 + 12345) >>> 0; b[i] = seed >>> 24; } return b; };
+  const noise = rnd(200000);
+  assert.deepStrictEqual([wideKinds(noise), scanBytes(noise, 'f.bin').length], [[], 0], 'pseudo-random bytes: plain, no hit');
+  assert.deepStrictEqual(wideKinds(Buffer.concat([Buffer.alloc(100000, 0), Buffer.from('id ' + T + '\n')])), [], 'a run of zeros is not wide text');
+  // 17-byte lines put the NULs on both parities, so the skew test is silent
+  const utf8 = Buffer.from(('plain text line' + N + '\n').repeat(40), 'utf8');
+  assert.deepStrictEqual([wideKinds(utf8), scanBytes(utf8, 'f.txt').length], [[], 0], 'UTF-8 with a few NULs: plain, no hit');
+});
+
+// 20f (the 7edf02c review's H1): the shapes that made 7edf02c read real binaries as wide text, built in code (the suite runs on three systems and reads no system file).
+// PE-LIKE stands for kernel32.dll and shell32.dll: UTF-16LE resource strings (words with no key) beside a table of small big-endian 16-bit values, both in runs of far
+// more than 12 units, in random bytes. FONT-LIKE stands for msyh.ttc: big-endian name and metric tables of small values and little-endian runs, past the 8 MiB decode
+// bound. 7edf02c read both as UTF-16 and drew a "wide text too large" refusal on the second; each must stay plain, with no hit, and the gate must pass them.
+test('binaries whose small 16-bit values run in both byte orders (a PE string table, a font collection) stay plain: no wide reading, no hit, no refusal -- RED against 7edf02c', async () => {
+  const { scanBytes, wideKinds, looksBinary, WIDE_TOO_LARGE } = await import(pathToFileURL(LIB).href);
+  let seed = 11;
+  const rnd = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) { seed = (seed * 1103515245 + 12345) >>> 0; b[i] = seed >>> 24; } return b; };
+  const smallBE = (n) => { const b = Buffer.alloc(n * 2); for (let k = 0; k < n; k++) b.writeUInt16BE(1 + (k % 200), k * 2); return b; };
+  const strLE = (s) => Buffer.from(s, 'utf16le');
+  const peLike = Buffer.concat([rnd(20000), strLE('FileDescriptionWindowsShellCommonDll'.repeat(4)), rnd(3000), smallBE(400), rnd(20000), strLE('CompanyNameMicrosoftCorporation'.repeat(3)), smallBE(300), rnd(9000)]);
+  const fontLike = Buffer.alloc((8 << 20) + 65536);
+  for (let off = 0; off + 4096 <= fontLike.length; off += 4096) {
+    rnd(2048).copy(fontLike, off);
+    smallBE(512).copy(fontLike, off + 2048, 0, 1024);
+    strLE('Regular'.repeat(20)).copy(fontLike, off + 3072, 0, 1024);
+  }
+  for (const [name, b] of [['pe-like.dll', peLike], ['font-like.ttc', fontLike]]) {
+    assert.deepStrictEqual(wideKinds(b), [], name + ': not read as wide text');
+    const hits = scanBytes(b, name);
+    assert.ok(!hits.some((h) => h.pattern === WIDE_TOO_LARGE), name + ': no "too large to decode" refusal');
+    assert.strictEqual(hits.length, 0, name + ': no hit: ' + JSON.stringify(hits.map((h) => h.pattern)));
+  }
+  // 21i (21h D21): .dll is not on the gate's BINARY list, so the gate scanned the blob as text and the binary-name path was never run; .bin is, and the prefix is binary
+  assert.ok(looksBinary(peLike.subarray(0, 8000)), 'the PE-shaped prefix reads as binary');
+  const r = run(repo([{ 'pe-like.bin': peLike }]));
+  assert.strictEqual(r.code, 0, 'the gate passes the PE-shaped file on its binary-name path: ' + r.out + r.err);
+});
+
+// 21a (a carrier's pull request: CodeRabbit Verify's "false rejection of a longer UTF-16LE word at the 1 MiB window boundary", and CodeRabbit's thread on a key cut by a
+// window): the wide-spelled search runs in windows, and a window's text END satisfied a pattern's closing boundary, so a word too long to be a key, cut by the end,
+// was reported; and a key across the edge was reported at its shorter first sighting, a fingerprint an acknowledgment of the whole value never matches. Each match
+// now belongs to the one window that owns its first byte, and that window's text runs past it. The gate's stream probe uses the same windows.
+test('a wide-spelled word cut by a scan window is judged whole: a word too long to be a key is not reported, and a key across the edge keeps its whole fingerprint -- RED before 21a', async () => {
+  const { spelledHits, spelledProbe, fingerprint } = await import(pathToFileURL(LIB).href);
+  let seed = 5;
+  // bytes with no NUL and no character a spelling can hold, then a balanced sprinkle of NULs: not wide text, and no spelled run of their own
+  const fill = (n) => { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) { seed = (seed * 1103515245 + 12345) >>> 0; b[i] = 0x80 | ((seed >>> 24) & 0x7f); } for (let q = 64; q < n; q += 97) b[q] = 0; return b; };
+  const le = (s) => Buffer.from(s, 'utf16le');
+  const W = 1 << 20;
+  const at = (chars, word) => Buffer.concat([fill(W - 2 * chars), le(word), Buffer.from([0x0a]), fill(4000)]); // the window edge falls after `chars` characters
+  const probe = (b) => { const r = spelledProbe(); for (let i = 0; i < b.length; i += 65536) r.feed(b.subarray(i, i + 65536)); r.end(); return r.found(); };
+  const long = 'AK' + 'IA' + 'ABCDEFGHIJKLMNOPQ'; // 17 body characters: one more than an AWS key id holds, so not a key
+  for (const chars of [20, 21, 4]) {
+    const b = at(chars, long);
+    assert.deepStrictEqual(spelledHits(b, 'f.bin'), [], 'a word too long to be a key, cut after ' + chars + ' characters, is not reported');
+    assert.strictEqual(probe(b), false, 'the gate probe agrees, cut after ' + chars);
+  }
+  const key = 'gl' + 'pat-' + 'aB3'.repeat(10);
+  const whole = fingerprint('f.bin', 'gitlab-pat', key);
+  for (const chars of [28, 30, 7]) {
+    const b = at(chars, key);
+    assert.deepStrictEqual(spelledHits(b, 'f.bin').map((h) => [h.line, h.pattern, h.fp]), [[1, 'gitlab-pat', whole]], 'a key across the edge after ' + chars + ' characters keeps its whole fingerprint');
+    assert.strictEqual(probe(b), true, 'the gate probe finds it, cut after ' + chars);
+  }
+  // inside one window, and in a file of one window, nothing changes
+  const small = Buffer.concat([fill(5000), le(key), Buffer.from([0x0a]), fill(4000)]);
+  assert.deepStrictEqual(spelledHits(small, 'f.bin').map((h) => h.fp), [whole]);
+  assert.strictEqual(probe(small), true);
+});
+
+// 21a (CodeRabbit on a carrier's pull request, on the gate's index listing): a path that is not valid UTF-8 was decoded to U+FFFD, so two such paths holding one key became one
+// string, one hit and one fingerprint, and one acknowledgment cleared both; the push side's patch headers decoded the same way. Such a path now fails the gate by
+// name, at commit and at push, and its hits are never given a fingerprint another path shares. A path that is valid UTF-8 keeps its fingerprint.
+test('a staged or pushed path that is not valid UTF-8 fails the gate by name instead of sharing a fingerprint with another path -- RED before 21a', () => {
+  const KEY2 = 'gh' + 'p_' + 'Q7w'.repeat(12);
+  const dir = repo([{ 'README.md': 'plain\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const sha = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('token = ' + KEY2 + '\n'));
+  const odd = (x) => Buffer.concat([Buffer.from('a'), Buffer.from([x]), Buffer.from('.txt')]);
+  const entry = (pathBytes) => Buffer.concat([Buffer.from('100644 ' + sha + ' 0\t'), pathBytes, Buffer.from('\n')]);
+  gitIn(['update-index', '--index-info'], Buffer.concat([entry(odd(0xff)), entry(odd(0xfe)), entry(Buffer.from('ok.txt'))]));
+  const r = run(dir);
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  assert.ok(/2 staged path\(s\) are not valid UTF-8/.test(r.out), 'both paths named as unreadable: ' + r.out);
+  assert.ok(r.out.includes('a\\xff.txt') && r.out.includes('a\\xfe.txt'), 'each named by its bytes: ' + r.out);
+  assert.ok(!r.out.includes(String.fromCharCode(0xfffd)), 'no path is shown decoded to U+FFFD: ' + r.out);
+  assert.ok(r.out.includes('tree "ok.txt":1 github-token'), 'a valid path beside them is still scanned: ' + r.out);
+  // 21b (the 21a review's L2): the message says the refusal is about the path and gives the rename that works for such a path in the index; the commands are run
+  // here as printed (a wildcard that matches only the byte that is not UTF-8, and the blob id), and the renamed index then passes the path check
+  assert.ok(r.out.includes('This refusal is about the path, not about a key in it.'), r.out);
+  // 21j: one command per path, naming it by its bytes as hex and its blob, never a wildcard (which also matched the other path here)
+  assert.ok(r.out.includes('a\\xff.txt: node scripts/secret-gate.mjs --rename-odd=' + odd(0xff).toString('hex') + ':' + sha + ' --to="<new name>"'), r.out);
+  assert.ok(r.out.includes('a\\xfe.txt: node scripts/secret-gate.mjs --rename-odd=' + odd(0xfe).toString('hex') + ':' + sha + ' --to="<new name>"'), r.out);
+  // the same two files pushed in a commit
+  const tree = gitIn(['write-tree']);
+  const commit = gitIn(['commit-tree', tree, '-p', 'HEAD', '-m', 'odd names']);
+  gitIn(['update-ref', 'refs/heads/main', commit]);
+  const pushed = run(dir, ['--pre-push'], 'refs/heads/main ' + commit + ' refs/heads/main ' + ZERO + '\n');
+  assert.strictEqual(pushed.code, 1, pushed.out + pushed.err);
+  assert.ok(/a pushed file's path is not valid UTF-8 \(a\\x[ef][ef]\.txt\)/.test(pushed.out), 'the push names the path: ' + pushed.out);
+  assert.ok(!pushed.out.includes(String.fromCharCode(0xfffd)), 'no path is shown decoded to U+FFFD: ' + pushed.out);
+});
+
+// 21a (CodeRabbit on a carrier's pull request, on the gate's failure message): "committed on the branch you push" sent a user whose staged tree held a match to the pushed branch,
+// while the tree scan reads acknowledgments from HEAD. The message now names the tree each kind of hit is acknowledged in.
+test('the failure message says where each kind of hit is acknowledged: a tree hit in HEAD, a pushed hit in the tip of the ref pushed -- RED before 21a', () => {
+  const r = run(repo([{ 'k.txt': 'token = ' + 'gh' + 'p_' + 'Q7w'.repeat(12) + '\n' }]));
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  assert.ok(r.out.includes('committed where the gate reads it: for a "tree" hit in HEAD (the commit checked out), for a "pushed" hit in the tip of the ref you push (21i)'), r.out);
+  assert.ok(!r.out.includes('the branch you push'), r.out);
+});
+
+// 21b (the 21a review's M1): the test above cuts words at the OLD window edge (1 MiB), where the longer windows of 21a already save them, so a scanner that dropped the
+// owner rule (every window reporting every match it sees) still passed. A window's text now ENDS at its start + 1 MiB + 16 KiB, and only the owner rule keeps a word cut
+// there out: the next window owns it and sees it whole. The reviewer's vector, a 304-character word of github shape (past the pattern's 255 cap, so not a key), cut at the
+// first and second windows' text ends, in all four wide spellings. RED against the owner rule dropped (newedge.mjs, the 21a review).
+test('a wide-spelled word cut at a window\'s text end (1 MiB + 16 KiB past its start) is judged by the window that owns it, whole: not reported -- RED against the owner rule dropped', async () => {
+  const { spelledHits, spelledProbe } = await import(pathToFileURL(LIB).href);
+  const W = 1 << 20;
+  const END = W + 16384; // the first window's text end; the second's is W + END
+  const word = ' ' + 'g' + 'hp_' + 'aB3d'.repeat(75) + ' ';
+  const u32 = (s, little) => { const b = Buffer.alloc(s.length * 4); [...s].forEach((c, k) => (little ? b.writeUInt32LE(c.charCodeAt(0), k * 4) : b.writeUInt32BE(c.charCodeAt(0), k * 4))); return b; };
+  const spell = { LE16: Buffer.from(word, 'utf16le'), BE16: Buffer.from(word, 'utf16le').swap16(), LE32: u32(word, true), BE32: u32(word, false) };
+  const probe = (b) => { const r = spelledProbe(); for (let i = 0; i < b.length; i += 65536) r.feed(b.subarray(i, i + 65536)); r.end(); return r.found(); };
+  for (const [name, w] of Object.entries(spell)) {
+    for (const end of [END, W + END]) {
+      const b = Buffer.alloc(2 * W + END + 4096); // zeros: a NUL-bearing file that holds no run of its own
+      w.copy(b, end - 200); // 200 bytes of the word before the text end, the rest after
+      assert.deepStrictEqual(spelledHits(b, 'f.bin'), [], name + ', cut at ' + end + ': not reported');
+      assert.strictEqual(probe(b), false, name + ', cut at ' + end + ': the gate probe agrees');
+    }
+  }
+});
+
+// 21c (the 21b re-check's N1): the wildcard printed in the refusal kept a path's valid UTF-8 characters as they were, so a path holding U+009B (an 8-bit CSI), U+2028
+// (a line separator) or U+202E (a right-to-left override) sent them raw to the terminal, past the gate's own rule on escaping by category. The reviewer's path, built from
+// code points: every line of the output is printable ASCII, and the printed wildcard still selects that one path and not its neighbours one ordinary character apart.
+test('a path that is not valid UTF-8 and holds C1, line-separator or bidi characters prints as ASCII only, and its rename names it alone -- RED before 21c', () => {
+  const dir = repo([{ 'README.md': 'plain\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const sha = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('nothing here\n'));
+  const cp = (n) => Buffer.from(String.fromCodePoint(n), 'utf8');
+  const forging = Buffer.concat([Buffer.from('x'), Buffer.from([0xff]), cp(0x9b), Buffer.from('31m'), cp(0x2028), Buffer.from('FAKE'), cp(0x202e), Buffer.from('.txt')]);
+  const near = (c) => Buffer.concat([Buffer.from('x'), Buffer.from([0xff]), cp(0x9b), Buffer.from('31m'), cp(0x2028), Buffer.from('FAKE'), cp(0x202e), Buffer.from(c + '.txt')]);
+  const entry = (pathBytes) => Buffer.concat([Buffer.from('100644 ' + sha + ' 0\t'), pathBytes, Buffer.from('\n')]);
+  gitIn(['update-index', '--index-info'], Buffer.concat([entry(forging), entry(near('a')), entry(Buffer.concat([Buffer.from('xA'), forging.subarray(2)])), entry(Buffer.from('x1.txt'))]));
+  const r = run(dir);
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  const out = r.out + r.err;
+  assert.ok(/^[\x20-\x7e\r\n]*$/.test(out), 'only printable ASCII and line ends reach the output: ' + JSON.stringify([...out].filter((c) => c < ' ' && c !== '\n' && c !== '\r' || c > '~').map((c) => 'U+' + c.codePointAt(0).toString(16))));
+  assert.strictEqual(out.trim().split(/\r?\n/).length, 1, 'one line: no path splits it');
+  // 21j: the rename names the path by its exact bytes (hex), so it selects that one path and none of its neighbours one ordinary character apart
+  for (const p of [forging, near('a')]) assert.ok(r.out.includes('--rename-odd=' + p.toString('hex') + ':' + sha + ' '), 'each path is named by its own bytes: ' + r.out);
+});
+
+// 21i P6 (CodeRabbit on two carriers, 21h D2 D3 D4) and 21j (the 21i INSPECT's HIGH): the recovery printed for a path that is not valid UTF-8 was a WILDCARD, and a
+// wildcard cannot be exact: it matched a new name of the same byte shape (21h), and with `git rm --cached -f` (21i) a VALID neighbour of the same shape (aé.txt) lost its
+// staged change without a word. The gate now prints one command of its own per path, ASCII only so it pastes in any shell: it removes exactly the entry it named, by
+// its path bytes (as hex) and its blob, and adds the blob under the new name, in one index update. These tests RUN the printed command, as printed.
+const oddName = Buffer.concat([Buffer.from('a'), Buffer.from([0xff, 0xfe]), Buffer.from('.txt')]);
+const runPrinted = (dir, out, fresh) => {
+  const line = /a\\xff\\xfe\.txt: (.*?)(?: \| | \.\.\.|$)/m.exec(out);
+  assert.ok(line, 'the recovery is printed for the path: ' + out);
+  for (const cmd of line[1].split(' ; ')) {
+    const argv = [...cmd.replace('<new name>', fresh).matchAll(/(?:"[^"]*"|[^\s"])+/g)].map((m) => m[0].split('"').join('')); // a shell word: quotes group and are removed
+    if (argv[0] === 'node' && argv[1] === 'scripts/secret-gate.mjs') { const r = run(dir, argv.slice(2)); assert.strictEqual(r.code, 0, 'the printed command runs: ' + r.out + r.err); continue; }
+    assert.strictEqual(argv[0], 'git', 'each printed command is the gate or git: ' + cmd);
+    spawnSync('git', [...GIT_IDENTITY, '-C', dir, ...argv.slice(1)], { timeout: 60000, env: gitEnv() }); // a refusal shows in the index below, as it would for the user
+  }
+};
+test('the printed rename recovery, run as printed, keeps the new name with the staged blob and removes only the old entry, also when the staged blob differs from HEAD -- RED before 21i', () => {
+  const dir = repo([{ 'README.md': 'plain\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const blob = (s) => gitIn(['hash-object', '-w', '--stdin'], Buffer.from(s));
+  const entry = (sha) => Buffer.concat([Buffer.from('100644 ' + sha + ' 0\t'), oddName, Buffer.from('\n')]);
+  gitIn(['update-index', '--index-info'], entry(blob('committed\n')));
+  gitIn(['update-ref', 'refs/heads/main', gitIn(['commit-tree', gitIn(['write-tree']), '-p', 'HEAD', '-m', 'odd name'])]);
+  const staged = blob('staged, not committed\n');
+  gitIn(['update-index', '--index-info'], entry(staged)); // the staged blob now differs from HEAD, and no working file exists
+  const listing = () => gitIn(['ls-files', '-s', '-z']).split(String.fromCharCode(0)).filter(Boolean).map((e) => e.replace(/ 0\t/, ' '));
+  const others = listing().filter((e) => !e.endsWith(' a' + String.fromCharCode(0xfffd, 0xfffd) + '.txt')); // every entry but the odd one (its name prints decoded)
+  assert.strictEqual(others.length, listing().length - 1, 'the odd entry is the one left out');
+  const r = run(dir);
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  const fresh = 'a' + String.fromCodePoint(0xe9) + '.txt'; // two UTF-8 bytes after the a, as the old name has two bytes
+  runPrinted(dir, r.out, fresh);
+  assert.deepStrictEqual(listing().sort(), [...others, '100644 ' + staged + ' ' + fresh].sort(), 'the new name holds the staged blob and mode, the old entry is gone, nothing else moved');
+});
+test('the printed rename recovery leaves a valid neighbour of the same byte shape, and its staged change, exactly as they were -- RED before 21j', () => {
+  const dir = repo([{ 'README.md': 'plain\n', ['a' + String.fromCodePoint(0xe9) + '.txt']: 'v1\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const neighbour = 'a' + String.fromCodePoint(0xe9) + '.txt';
+  fs.writeFileSync(path.join(dir, neighbour), 'v2-staged\n');
+  gitIn(['add', '--', neighbour]);
+  fs.writeFileSync(path.join(dir, neighbour), 'v3-worktree\n'); // the staged blob differs from HEAD and from the file: only the index holds v2
+  const v2 = gitIn(['hash-object', '--stdin'], Buffer.from('v2-staged\n'));
+  const odd = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('odd file\n'));
+  gitIn(['update-index', '--index-info'], Buffer.concat([Buffer.from('100644 ' + odd + ' 0\t'), oddName, Buffer.from('\n')]));
+  const listing = () => gitIn(['ls-files', '-s', '-z']).split(String.fromCharCode(0)).filter(Boolean).map((e) => e.replace(/ 0\t/, ' '));
+  const others = listing().filter((e) => !e.endsWith(' a' + String.fromCharCode(0xfffd, 0xfffd) + '.txt'));
+  assert.ok(others.includes('100644 ' + v2 + ' ' + neighbour), 'the neighbour\'s staged change is in the index before');
+  const r = run(dir);
+  assert.strictEqual(r.code, 1, r.out + r.err);
+  runPrinted(dir, r.out, 'renamed.txt');
+  assert.deepStrictEqual(listing().sort(), [...others, '100644 ' + odd + ' renamed.txt'].sort(), 'only the named entry moved: the neighbour keeps its staged change, every other entry is as it was');
+  assert.strictEqual(fs.readFileSync(path.join(dir, neighbour), 'utf8'), 'v3-worktree\n', 'and the working file is untouched');
+});
+
+// 21i P5 (CodeRabbit on a carrier, 21h D20): a held blob was kept as a list of pieces and joined at its end, so for that moment it was held twice while the count read
+// once, and a blob under the ceiling could take twice the ceiling's memory. A preload in the gate child records the largest Buffer.concat result: neither a text blob
+// held from its header nor one kept after its probe may be joined whole.
+test('a held blob is written into one buffer as it streams: the gate never joins a whole blob, from its header or after its probe -- RED before 21i', () => {
+  const dir = repo([{ 'big.txt': 'plain text line\n'.repeat(3 << 16), 'text.bin': 'more plain text\n'.repeat(3 << 16) }]); // 3 MiB each: one held from its header, one kept after its probe
+  const out = path.join(SANDBOX, 'concat-max.txt');
+  const pre = path.join(SANDBOX, 'concat-max.preload.mjs');
+  fs.writeFileSync(pre, "import fs from 'node:fs';\nconst real = Buffer.concat;\nlet max = 0;\nBuffer.concat = function (list, len) { const r = real.call(this, list, len); if (r.length > max) max = r.length; return r; };\nprocess.on('exit', () => fs.writeFileSync(" + JSON.stringify(out) + ", String(max)));\n");
+  fs.rmSync(out, { force: true });
+  const r = run(dir, [], '', { NODE_OPTIONS: '--import ' + pathToFileURL(pre).href });
+  assert.strictEqual(r.code, 0, r.out + r.err);
+  const max = Number(fs.readFileSync(out, 'utf8'));
+  assert.ok(max < (3 << 20) / 2, `the largest join is ${max} bytes, so no blob of ${3 << 20} bytes was joined whole`);
+});
+
+// 21i P1 (21g thread A, a carrier's pull request): the unit before a wide-spelled run was judged by ONE byte, so a key right after a non-ASCII character whose low
+// byte is a letter (Cyrillic U+0441, Latin U+0141) read as glued to a word and was dropped, while the same text read as wide text was found.
+test('a wide-spelled key right after a non-ASCII character is found in both little-endian spellings, as when the text is read as wide text -- RED before 21i', async () => {
+  const { spelledHits, scanBytes } = await import(pathToFileURL(LIB).href);
+  const T = 'gh' + 'p_' + 'Qw7'.repeat(12);
+  const unit32 = (s, big) => Buffer.concat([...s].map((ch) => { const b = Buffer.alloc(4); if (big) b.writeUInt32BE(ch.codePointAt(0)); else b.writeUInt32LE(ch.codePointAt(0)); return b; }));
+  const spell = { le16: (s) => Buffer.from(s, 'utf16le'), be16: (s) => Buffer.from(s, 'utf16le').swap16(), le32: (s) => unit32(s, false), be32: (s) => unit32(s, true) };
+  const pad = Buffer.alloc(400, 0x81); // no character a spelling can hold, NULs on both parities: not wide text
+  for (let q = 64; q < pad.length; q += 97) pad[q] = 0;
+  const hits = (enc, cp) => spelledHits(Buffer.concat([pad, enc(String.fromCodePoint(cp) + T + '\n'), pad]), 'f.bin').map((h) => h.pattern);
+  for (const [name, enc] of Object.entries(spell)) {
+    // big-endian: a character whose low byte is not a word byte; U+0441 and U+0141 stay refused there (the stated limit in spelledIn)
+    for (const cp of name.startsWith('le') ? [0x441, 0x141, 0x4e2d, 0x20] : [0x4e2d, 0x20]) assert.deepStrictEqual(hits(enc, cp), ['github-token'], `${name}, key after U+${cp.toString(16)}`);
+    if (name.startsWith('be')) assert.deepStrictEqual(hits(enc, 0x441), [], `${name}: the stated limit, a key after U+0441`);
+    assert.deepStrictEqual(spelledHits(Buffer.concat([pad, enc('x' + T + '\n'), pad]), 'f.bin'), [], `${name}: a key glued to an ASCII word stays refused`);
+  }
+  assert.deepStrictEqual(scanBytes(Buffer.from(String.fromCodePoint(0x441) + T + '\n', 'utf16le'), 'f.txt').map((h) => h.pattern), ['github-token'], 'the same text read as wide text (the parity this keeps)');
+});
+
+// 21i P2 (21g thread B, a carrier's pull request): a window held SPELL_EDGE bytes before what it owns, enough for the one character a word boundary reads, not
+// for the WHOLE previous key a glued key's start guard asks for. So the second of two glued keys, starting just past a window's first owned byte, was dropped.
+test('the second of two glued wide-spelled keys starting just past a scan window edge is found, by the search and by the gate probe -- RED before 21i', async () => {
+  const { spelledHits, spelledProbe, fingerprint } = await import(pathToFileURL(LIB).href);
+  const W = 1 << 20;
+  const pad = (n) => { const b = Buffer.alloc(n, 0x81); for (let q = 64; q < n; q += 97) b[q] = 0; return b; };
+  const unit32 = (s) => Buffer.concat([...s].map((ch) => { const b = Buffer.alloc(4); b.writeUInt32LE(ch.codePointAt(0)); return b; }));
+  const probe = (b) => { const r = spelledProbe(); for (let i = 0; i < b.length; i += 65536) r.feed(b.subarray(i, i + 65536)); r.end(); return r.found(); };
+  const aws1 = 'AK' + 'IA' + 'ABCDEFGHIJKLMNOP', aws2 = 'AK' + 'IA' + 'QRSTUVWXYZ234567';
+  const gh1 = 'gh' + 'p_' + 'Ab1'.repeat(85), gh2 = 'gh' + 'p_' + 'Cd2'.repeat(85); // 255-character bodies: the longest lookbehind a github key asks for
+  const cases = [['utf16 aws', (s) => Buffer.from(s, 'utf16le'), aws1, aws2, 'aws-access-key-id'], ['utf32 aws', unit32, aws1, aws2, 'aws-access-key-id'], ['utf32 github, 259 characters', unit32, gh1, gh2, 'github-token']];
+  for (const [name, enc, k1, k2, pattern] of cases) {
+    const fp2 = fingerprint('f.bin', pattern, k2);
+    for (const off of [8, 10, 24, 200]) {
+      const first = enc(k1);
+      const b = Buffer.concat([pad(W + off - first.length), first, enc(k2 + '\n'), pad(65536)]); // the second key starts `off` bytes past the second window's start
+      const fps = spelledHits(b, 'f.bin').map((h) => h.fp);
+      assert.ok(fps.includes(fp2), `${name}: the second key at W+${off} is found`);
+      assert.strictEqual(fps.length, 2, `${name}: both keys, once each, at W+${off}`);
+      assert.strictEqual(probe(b), true, `${name}: the probe finds a key, at W+${off}`);
+    }
+  }
+  // a key alone just past the edge, and a key glued to a word across it, are judged as anywhere
+  const word = Buffer.concat([pad(W + 8 - 2 * 30), Buffer.from('w'.repeat(30) + aws2 + '\n', 'utf16le'), pad(65536)]);
+  assert.deepStrictEqual(spelledHits(word, 'f.bin'), [], 'a key glued to a word that starts before the edge stays refused');
+});
+
+// 21i P3 (CodeRabbit on a carrier, 21h D14): an edited wide file whose committed version is past the decode bound was keyed at push by its git blob id, while the
+// tree scan keys the same bytes by their SHA-256. One file asked for two acknowledgments. The push path now hashes the bytes it already holds, as the tree scan does.
+// (The scanner's own test file is the source room's, pinned by blob, so the scanner's 21i tests live here.)
+test('an edited wide file past the decode bound gets the same fingerprint at push as in the tree scan -- RED before 21i', async () => {
+  const { scanBytes, scanPushed, WIDE_DECODE_MAX_BYTES, WIDE_TOO_LARGE } = await import(pathToFileURL(LIB).href);
+  const line = Buffer.from('a line of wide text\n', 'utf16le');
+  const body = Buffer.alloc(WIDE_DECODE_MAX_BYTES + line.length * 4);
+  for (let i = 0; i + line.length <= body.length; i += line.length) line.copy(body, i);
+  const first = Buffer.concat([Buffer.from([0xff, 0xfe]), body]);
+  const edited = Buffer.concat([first, Buffer.from('one more line\n', 'utf16le')]);
+  const dir = repo([{ 'w.txt': first }, { 'w.txt': edited }]);
+  const gitBytes = (args, o = {}) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { encoding: o.buffer ? 'buffer' : 'utf8', maxBuffer: 64 << 20, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv() });
+  const base = gitBytes(['rev-parse', 'HEAD~1']).trim();
+  const tip = gitBytes(['rev-parse', 'HEAD']).trim();
+  const tree = scanBytes(edited, 'w.txt').filter((h) => h.pattern === WIDE_TOO_LARGE).map((h) => h.fp);
+  const pushed = scanPushed(`refs/heads/main ${tip} refs/heads/main ${base}\n`, gitBytes).hits.filter((h) => h.pattern === WIDE_TOO_LARGE).map((h) => h.fp);
+  assert.strictEqual(tree.length, 1, 'the tree scan gives the file one too-large hit');
+  assert.deepStrictEqual([...new Set(pushed)], tree, 'the push gives the same fingerprint, so one acknowledgment covers both');
+});
+
+// 21i P3 (the 21a round's named gap): a wide-spelled match longer than a window's carry, starting near the end of what its window owns, was cut at the window's text end,
+// so it was fingerprinted on the cut value (an acknowledgment of the whole value never matched it). The search now reads on until the match ends inside its text.
+test('a wide-spelled key longer than a window\'s carry, starting just before the window\'s owned end, keeps its whole fingerprint -- RED before 21i', async () => {
+  const { spelledHits, spelledProbe, fingerprint } = await import(pathToFileURL(LIB).href);
+  const W = 1 << 20;
+  const pad = (n) => { const b = Buffer.alloc(n, 0x81); for (let q = 64; q < n; q += 97) b[q] = 0; return b; };
+  const key = 'gl' + 'pat-' + 'aB3d'.repeat(2500); // 10,006 characters: 20,012 bytes in UTF-16, past the 16 KiB carry
+  const probe = (b) => { const r = spelledProbe(); for (let i = 0; i < b.length; i += 65536) r.feed(b.subarray(i, i + 65536)); r.end(); return r.found(); };
+  for (const before of [100, 2, 4000]) {
+    const b = Buffer.concat([pad(W - before), Buffer.from(' ' + key + '\n', 'utf16le'), pad(65536)]);
+    assert.deepStrictEqual(spelledHits(b, 'f.bin').map((h) => [h.pattern, h.fp]), [['gitlab-pat', fingerprint('f.bin', 'gitlab-pat', key)]], `starting ${before} bytes before the window's end: the whole value`);
+    assert.strictEqual(probe(b), true, 'the probe finds it, ' + before);
+  }
+});
+
+// 21i P4 (CodeRabbit on a carrier, 21h D13): a pushed wide hunk past line 1 was numbered git's start line plus its decoded offset. Git counts every 0x0A byte as a
+// line, one inside a wide character too (U+0E0A is bytes 0A 0E in UTF-16LE), so a later hunk named a line past the one a reader sees. With a mark, the committed
+// file's own line map now turns the hunk's start into its decoded line, as the tree scan maps a raw hit.
+test('a key in a later pushed hunk of a marked wide file is reported on the decoded line the tree scan names -- RED before 21i', async () => {
+  const { scanBytes, scanPushed } = await import(pathToFileURL(LIB).href);
+  const KEY4 = 'gh' + 'p_' + 'Qw7'.repeat(12);
+  const v1 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('x' + String.fromCharCode(0x0e0a) + 'y\nline2\nline3\n', 'utf16le')]);
+  const v2 = Buffer.concat([v1, Buffer.from('id ' + KEY4 + '\n', 'utf16le')]);
+  const dir = repo([{ 'w.txt': v1 }, { 'w.txt': v2 }]);
+  const gitBytes = (args, o = {}) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { encoding: o.buffer ? 'buffer' : 'utf8', maxBuffer: 64 << 20, timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'], env: gitEnv() });
+  const base = gitBytes(['rev-parse', 'HEAD~1']).trim();
+  const tip = gitBytes(['rev-parse', 'HEAD']).trim();
+  const tree = scanBytes(v2, 'w.txt').filter((h) => h.pattern === 'github-token').map((h) => h.line);
+  const pushed = scanPushed(`refs/heads/main ${tip} refs/heads/main ${base}\n`, gitBytes).hits.filter((h) => h.pattern === 'github-token').map((h) => h.line);
+  assert.deepStrictEqual(tree, [4], 'the tree scan names decoded line 4');
+  assert.deepStrictEqual([...new Set(pushed)], [4], 'the push names the same line, not git\'s raw line 5');
+});
+
+// 21j: --rename-odd refuses, writing nothing, what it was not printed for: a blob that does not match, a path that is valid UTF-8, a new name already staged, a malformed spec.
+test('--rename-odd refuses a wrong blob, a valid path, a taken name and a malformed spec, and changes nothing -- 21j', () => {
+  const dir = repo([{ 'README.md': 'plain\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const odd = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('odd file\n'));
+  gitIn(['update-index', '--index-info'], Buffer.concat([Buffer.from('100644 ' + odd + ' 0\t'), oddName, Buffer.from('\n')]));
+  const before = gitIn(['ls-files', '-s', '-z']);
+  const hex = oddName.toString('hex');
+  const cases = [
+    [['--rename-odd=' + hex + ':' + '0'.repeat(40), '--to=x.txt'], 1, /not 000000000000/],
+    [['--rename-odd=' + Buffer.from('README.md').toString('hex') + ':' + odd, '--to=x.txt'], 1, /is valid UTF-8/],
+    [['--rename-odd=' + hex + ':' + odd, '--to=README.md'], 1, /already in the index/],
+    [['--rename-odd=zz:' + odd, '--to=x.txt'], 64, /takes <path as hex>:<blob>/],
+    [['--rename-odd=' + hex + ':' + odd], 64, /needs --to=/],
+  ];
+  for (const [args, code, said] of cases) {
+    const r = run(dir, args);
+    assert.strictEqual(r.code, code, args.join(' ') + ': ' + r.out + r.err);
+    assert.match(r.out + r.err, said, args.join(' '));
+    assert.strictEqual(gitIn(['ls-files', '-s', '-z']), before, args.join(' ') + ': the index is unchanged');
+  }
+});
+
+// 21k (the 21i INSPECT's re-check of 21j: two HIGHs and a MEDIUM in --rename-odd). The class: a command that edits the index must let GIT judge the new state before
+// anything is removed. One --index-info call removed the entry and then had its add line skipped ("Ignoring path", exit 0) for a name git refuses, so the entry the
+// command was run to rescue was dropped and the gate printed success; and --index-info replaced an entry that clashed with the new name as a file or a folder. The
+// rename now adds first through git (--cacheinfo, never --replace), reads the whole index back, and only then removes the old entry by its exact bytes. A refused run
+// leaves the index byte for byte as it was and exits non-zero; a name that differs from a staged one only by letter case is refused on every platform.
+const renameFixture = () => {
+  const dir = repo([{ 'README.md': 'plain\n', ['a' + String.fromCodePoint(0xe9) + '.txt']: 'v1\n' }]); // the fixture also stages scripts/secret-gate.mjs and scripts/lib/
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() });
+  const neighbour = 'a' + String.fromCodePoint(0xe9) + '.txt';
+  fs.writeFileSync(path.join(dir, neighbour), 'v2-staged\n');
+  gitIn(['add', '--', neighbour]);
+  fs.writeFileSync(path.join(dir, neighbour), 'v3-worktree\n');
+  const odd = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('odd file\n')).toString().trim();
+  gitIn(['update-index', '--index-info'], Buffer.concat([Buffer.from('100644 ' + odd + ' 0\t'), oddName, Buffer.from('\n')]));
+  return { dir, odd, index: () => gitIn(['ls-files', '-s', '-z']) };
+};
+test('--rename-odd refuses every name git refuses, a file/folder clash and a letter-case twin, leaving the index byte for byte and exiting non-zero -- RED before 21k', () => {
+  const { dir, odd, index } = renameFixture();
+  // 21n (the red on main's POSIX runners): C:/abs.txt is a legal path to git on Linux and macOS. A name that Windows refuses is refused on every platform, because a
+  // carrier's CI builds on all three; git's own NTFS rules are turned off here so this box's git accepts them as POSIX git does, and the gate alone must refuse them
+  execFileSync('git', ['-C', dir, 'config', 'core.protectNTFS', 'false'], { timeout: 60000, env: gitEnv() });
+  const spec = '--rename-odd=' + oddName.toString('hex') + ':' + odd;
+  const refused = ['../out.txt', 'a/../b.txt', 'C:/abs.txt', '.git/hooks/pre-commit', 'newdir/', 'scripts', 'README.md/x', 'readme.md', 'd' + String.fromCharCode(92) + 'e.txt', 'a:b', 'NUL.txt', 'x.', 'docs/COM1.md', 'a|b', 'x /y'];
+  for (const to of refused) {
+    const before = index();
+    const r = run(dir, [spec, '--to=' + to]);
+    assert.notStrictEqual(r.code, 0, `--to=${to} was accepted: ` + r.out + r.err);
+    assert.ok(index().equals(before), `--to=${to}: the index is byte for byte as it was`);
+    assert.match(r.out + r.err, /FAIL RENAME: .*nothing was changed/, `--to=${to}: a sentence, and it says nothing was changed: ` + r.out + r.err);
+    assert.doesNotMatch(r.out + r.err, /renamed /, `--to=${to}: no success line`);
+  }
+  const twin = run(dir, [spec, '--to=readme.md']);
+  assert.match(twin.out, /only by letter case/, 'the letter-case twin is named: ' + twin.out);
+  assert.match(twin.out, /README\.md/, 'with the staged entry it collides with');
+  const clash = run(dir, [spec, '--to=scripts']);
+  assert.match(clash.out, /git refused the new name: .*appears as both a file and as a directory/, 'git\'s own reason is printed: ' + clash.out);
+});
+test('--rename-odd adds the new entry first and reads the index back: after it, exactly the old entry is gone and the new one holds its blob and mode -- 21k', () => {
+  const { dir, odd, index } = renameFixture();
+  const rows = (buf) => buf.toString('latin1').split(String.fromCharCode(0)).filter(Boolean).sort();
+  const before = rows(index());
+  const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=renamed.txt']);
+  assert.strictEqual(r.code, 0, r.out + r.err);
+  const oldRow = before.find((x) => x.endsWith('\t' + oddName.toString('latin1')));
+  assert.ok(oldRow, 'the odd entry was there before');
+  assert.deepStrictEqual(rows(index()), [...before.filter((x) => x !== oldRow), '100644 ' + odd + ' 0\trenamed.txt'].sort(), 'only the named entry moved');
+  assert.match(r.out, /renamed a\\xff\\xfe\.txt to "renamed\.txt"/, 'the success line names the old bytes and the new path: ' + r.out);
+});
+
+// 21l (the 21i INSPECT's re-check of 21k: the truth of the messages). Once the add has succeeded, no message may say "nothing was changed": a failure after it says the
+// new name is staged beside the old one on the same blob, nothing lost, and prints the one command that finishes the rename and the one that undoes it, each naming
+// its entry by exact bytes. A re-run refused because the new name is already staged that way says why. A read-back that finds more than the one new entry names every
+// extra one. An unmerged odd entry is refused for its stage. The faults are made in the gate child by a preload (the child keeps its heap cap and kill-timeout).
+const faultPreload = (name, body) => {
+  const p = path.join(SANDBOX, name);
+  fs.writeFileSync(p, [
+    "import cp from 'node:child_process';", "import fs from 'node:fs';", "import path from 'node:path';", "import { syncBuiltinESMExports } from 'node:module';",
+    'const real = cp.execFileSync;',
+    'cp.execFileSync = function (file, args, opts) {', body, '  return real.call(this, file, args, opts);', '};', 'syncBuiltinESMExports();', '',
+  ].join('\n'));
+  return { NODE_OPTIONS: '--import ' + pathToFileURL(p).href };
+};
+// git's own lock: the removal after the add meets an index.lock that another git holds, and fails as git fails
+const lockedRemoval = () => faultPreload('lock-removal.preload.mjs', [
+  "  if (file === 'git' && Array.isArray(args) && args.includes('--index-info') && !args.includes('--add')) {",
+  "    const lock = path.join(process.cwd(), '.git', 'index.lock');",
+  "    fs.writeFileSync(lock, '');",
+  '    try { return real.call(this, file, args, opts); } finally { fs.rmSync(lock, { force: true }); }',
+  '  }',
+].join('\n'));
+const printedCommands = (out) => [...out.matchAll(/^\s*(?:Finish|Undo)[^:]*: (node scripts\/secret-gate\.mjs \S+)$/gm)].map((m) => m[1]);
+test('a failure after the add says the new name is staged beside the old one, never "nothing was changed", and its finish command completes the rename -- RED before 21l', () => {
+  const { dir, odd, index } = renameFixture();
+  const rows = () => index().toString('latin1').split(String.fromCharCode(0)).filter(Boolean).sort();
+  const before = rows();
+  const oldRow = before.find((x) => x.endsWith('\t' + oddName.toString('latin1')));
+  const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=renamed.txt'], '', lockedRemoval());
+  assert.notStrictEqual(r.code, 0, r.out + r.err);
+  assert.doesNotMatch(r.out + r.err, /nothing was changed/, 'the add happened, so this is never said: ' + r.out + r.err);
+  assert.match(r.out, /renamed\.txt.* staged beside a\\xff\\xfe\.txt.*nothing is lost/s, 'it says what the index now holds: ' + r.out);
+  assert.deepStrictEqual(rows(), [...before, '100644 ' + odd + ' 0\trenamed.txt'].sort(), 'both names are staged on the one blob');
+  const [finish, undo] = printedCommands(r.out);
+  assert.ok(finish && undo, 'the finish and the undo commands are printed: ' + r.out);
+  // 21m: each names BOTH entries by exact bytes: the one to drop, then the one that must remain, then the blob
+  const newHex = Buffer.from('renamed.txt').toString('hex');
+  assert.ok(finish.includes('--drop-twin=' + oddName.toString('hex') + ':' + newHex + ':' + odd) && undo.includes('--drop-twin=' + newHex + ':' + oddName.toString('hex') + ':' + odd), 'each names the entry to drop and the one to keep: ' + r.out);
+  // the re-run of the printed rename says why it is refused, and points at the same two commands
+  const again = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=renamed.txt']);
+  assert.notStrictEqual(again.code, 0, again.out);
+  assert.match(again.out, /half-finished earlier run/, again.out);
+  assert.deepStrictEqual(printedCommands(again.out), [finish, undo], 'the same two commands');
+  // pasting the finish command leaves only the new entry
+  const done = run(dir, finish.split(' ').slice(2));
+  assert.strictEqual(done.code, 0, done.out + done.err);
+  assert.deepStrictEqual(rows(), [...before.filter((x) => x !== oldRow), '100644 ' + odd + ' 0\trenamed.txt'].sort(), 'only the new entry is left');
+});
+test('the undo command removes the new entry and leaves the old one; --drop-twin refuses an entry whose blob no other staged entry holds -- 21l', () => {
+  const { dir, odd, index } = renameFixture();
+  const before = index();
+  const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=renamed.txt'], '', lockedRemoval());
+  const [, undo] = printedCommands(r.out);
+  assert.ok(undo, r.out);
+  assert.strictEqual(run(dir, undo.split(' ').slice(2)).code, 0);
+  assert.ok(index().equals(before), 'the index is as it was before the rename');
+  // the finish pasted after the undo names an entry to keep that is gone, so it is refused (21m)
+  const alone = run(dir, ['--drop-twin=' + oddName.toString('hex') + ':' + Buffer.from('renamed.txt').toString('hex') + ':' + odd]);
+  assert.strictEqual(alone.code, 1, alone.out);
+  assert.match(alone.out, /the entry to keep, "renamed\.txt", is not staged/, alone.out);
+  assert.ok(index().equals(before), 'and nothing was removed');
+  const old = run(dir, ['--drop-twin=' + oddName.toString('hex') + ':' + odd]);
+  assert.strictEqual(old.code, 64, 'the two-part form of 21l names no entry to keep, so it is a usage error: ' + old.out + old.err);
+});
+test('a read-back that finds more than the one new entry names every extra one, says another run may have touched the index, and never prints success -- RED before 21l', () => {
+  const { dir, odd, index } = renameFixture();
+  const env = faultPreload('second-run.preload.mjs', [
+    "  if (file === 'git' && Array.isArray(args) && args.includes('--cacheinfo')) {",
+    '    const r = real.call(this, file, args, opts);',
+    "    const [mode, sha] = args[args.indexOf('--cacheinfo') + 1].split(',');",
+    "    real.call(this, file, [args[0], 'update-index', '--add', '--cacheinfo', mode + ',' + sha + ',two.txt'], opts);",
+    '    return r;',
+    '  }',
+  ].join('\n'));
+  const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=one.txt'], '', env);
+  assert.notStrictEqual(r.code, 0, r.out + r.err);
+  assert.match(r.out, /"two\.txt"/, 'the extra entry is named: ' + r.out);
+  assert.match(r.out, /another run may have touched the index/, r.out);
+  assert.doesNotMatch(r.out, /^secret-gate: renamed /m, 'no success line');
+  assert.ok(index().toString('latin1').includes('\t' + oddName.toString('latin1')), 'the old entry is still staged');
+});
+test('an unmerged odd entry is refused for its stage, not for a blob it does hold -- RED before 21l', () => {
+  const dir = repo([{ 'README.md': 'plain\n' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() }).toString().trim();
+  const odd = gitIn(['hash-object', '-w', '--stdin'], Buffer.from('odd file\n'));
+  gitIn(['update-index', '--index-info'], Buffer.concat([Buffer.from('100644 ' + odd + ' 1\t'), oddName, Buffer.from('\n')]));
+  const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + odd, '--to=x.txt']);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /unmerged \(stage 1\)/, r.out);
+  assert.doesNotMatch(r.out, new RegExp('not ' + odd.slice(0, 12)), 'the blob is not given as the reason: ' + r.out);
+});
+
+// 21m (the 21i INSPECT's re-check of 21l, round 4 granted by main): --drop-twin took ANY other entry holding the blob as the twin, so with an empty odd file beside an
+// empty .gitkeep (one blob, e69de29b...) the Finish and then the Undo both ran, and the rescued file was left under neither of its names. The command now names BOTH
+// entries, the one to drop and the one that must remain, and refuses unless both are staged, both hold the blob, and they are different entries, one of them a path
+// that is not valid UTF-8 (the rename's own pair). The printed Finish names (old, keep new) and the Undo (new, keep old), so whichever runs first, the other is refused.
+const emptyFixture = () => {
+  const dir = repo([{ 'README.md': 'plain\n', '.gitkeep': '' }]);
+  const gitIn = (args, input) => execFileSync('git', [...GIT_IDENTITY, '-C', dir, ...args], { input, timeout: 60000, env: gitEnv() });
+  const empty = gitIn(['hash-object', '-w', '--stdin'], Buffer.alloc(0)).toString().trim(); // the same blob as .gitkeep
+  gitIn(['update-index', '--index-info'], Buffer.concat([Buffer.from('100644 ' + empty + ' 0\t'), oddName, Buffer.from('\n')]));
+  const names = () => gitIn(['ls-files', '-s', '-z']).toString('latin1').split(String.fromCharCode(0)).filter(Boolean).map((x) => x.slice(x.indexOf('\t') + 1)).sort();
+  return { dir, empty, names };
+};
+test('an empty odd file beside an empty .gitkeep: after the Finish the Undo is refused, after the Undo the Finish is refused, and one of the two names always remains -- RED before 21m', () => {
+  for (const order of [['finish', 'undo'], ['undo', 'finish']]) {
+    const { dir, empty, names } = emptyFixture();
+    const r = run(dir, ['--rename-odd=' + oddName.toString('hex') + ':' + empty, '--to=renamed.txt'], '', lockedRemoval());
+    assert.notStrictEqual(r.code, 0, r.out);
+    const [finish, undo] = printedCommands(r.out);
+    const cmd = { finish, undo };
+    const first = run(dir, cmd[order[0]].split(' ').slice(2));
+    assert.strictEqual(first.code, 0, order[0] + ' runs: ' + first.out + first.err);
+    const second = run(dir, cmd[order[1]].split(' ').slice(2));
+    assert.strictEqual(second.code, 1, order[1] + ' after ' + order[0] + ' is refused: ' + second.out);
+    assert.match(second.out, /FAIL DROP: .*nothing was changed/, second.out);
+    const left = names();
+    const oddLatin = oddName.toString('latin1');
+    assert.strictEqual([left.includes(oddLatin), left.includes('renamed.txt')].filter(Boolean).length, 1, order.join(' then ') + ': exactly one of the two names remains: ' + JSON.stringify(left));
+    assert.ok(left.includes('.gitkeep') && left.includes('README.md'), 'and the other files are as they were');
+  }
+});
+test('--drop-twin keeps only the entry it names: another file with the same blob is no substitute, and the pair must be the rename\'s shape -- RED before 21m', () => {
+  const { dir, empty, names } = emptyFixture();
+  const odd = oddName.toString('hex');
+  const hex = (s) => Buffer.from(s).toString('hex');
+  const before = names();
+  const refused = [
+    [`--drop-twin=${odd}:${hex('renamed.txt')}:${empty}`, /the entry to keep, "renamed\.txt", is not staged/], // the named keep is gone; .gitkeep holds the blob but is not named
+    [`--drop-twin=${odd}:${hex('README.md')}:${empty}`, /"README\.md" is staged with blob/], // named, but it holds another blob
+    [`--drop-twin=${odd}:${odd}:${empty}`, /the same entry/],
+    [`--drop-twin=${hex('.gitkeep')}:${hex('README.md')}:${empty}`, /exactly one of the two is a path that is not valid UTF-8/], // both valid: not a rename's pair
+  ];
+  for (const [arg, said] of refused) {
+    const r = run(dir, [arg]);
+    assert.strictEqual(r.code, 1, arg + ': ' + r.out + r.err);
+    assert.match(r.out, said, arg + ': ' + r.out);
+    assert.deepStrictEqual(names(), before, arg + ': nothing was removed');
+  }
+  // the ruling: a pair the user names explicitly, the odd entry dropped and .gitkeep kept, is accepted: its bytes stay staged under the entry it named
+  const named = run(dir, [`--drop-twin=${odd}:${hex('.gitkeep')}:${empty}`]);
+  assert.strictEqual(named.code, 0, named.out + named.err);
+  assert.deepStrictEqual(names(), before.filter((x) => x !== oddName.toString('latin1')), 'only the named entry was dropped, and the named one kept');
 });
