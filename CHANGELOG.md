@@ -18,6 +18,27 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [2.0.1] - 2026-11-30
+
+Add a script that re-derives the calculated figures
+
+### Added
+- `scripts/figures.mjs` re-derives the figures that come from a calculation: I2's two percentages,
+  I9's pull count, and section 5's mean, median, daily wage and price per pull. Run with `--check`,
+  it fails if a figure's claim line, in the core document or either split page, no longer prints
+  it. Zero dependencies; its test
+  `scripts/figures.test.mjs` runs in CI, and `scripts/tests.txt` lists the room's own tests for CI.
+- Evidence notes: the setup of I2 and I9, and the command that re-derives them, in the core document
+  and the reference page; the setup of section 5's figures in the core document and the price page.
+- `SECURITY.md`, the article template's.
+
+### Changed
+- The scanner, the workflows, the hook and the release files are re-copied from the article template.
+  `.gitignore` ignores the maintainer's CLAUDE.md, AGENTS.md and MEMORY.md.
+- Version stamps: `v2.0.1` in the core document and the document page.
+
+No rule, BASE value or figure changed. Only evidence and citations were added.
+
 ## [2.0.0] - 2026-10-27
 
 Check invariant I5c against the printed delivered value D_char

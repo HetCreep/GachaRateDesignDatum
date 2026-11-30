@@ -7,11 +7,6 @@ CLAUDE.local.md
 # routine `git add -A` publish it to this repo's public GitHub remote.
 .claude/
 .agents/
-# The maintainer's machine-local governance files, kept off a public repository. This repository ships no page under
-# these names (its agent rules live under .claude/, above), so nothing published is hidden by them.
-CLAUDE.md
-AGENTS.md
-MEMORY.md
 
 # Scratch/working files from agent sessions (drafts, throwaway probes). Same reasoning as
 # .claude/ above: internal, never published, and this repo has a real remote to leak onto.
@@ -26,3 +21,11 @@ scratchpad/
 # An untracked file that is not ignored is one `git add -A` from this repository's public remote, and an exclude that
 # lives only in one clone is lost with the clone, so the line is here.
 PUBLISHING.md
+
+# The house's machine-local governance: a room's own working rules and memory for whoever maintains it with an AI agent.
+# They are never part of the published standard, and a new public article room must not be one `git add -A` from committing them.
+# THE ONE EXCEPTION: a room that SHIPS an AGENTS.md written for its readers' agents (SpriteDesignDatum does) un-ignores AGENTS.md with a `!AGENTS.md` line in its own .gitignore and names that divergence there.
+# CLAUDE.md and MEMORY.md stay ignored in every room.
+CLAUDE.md
+AGENTS.md
+MEMORY.md
