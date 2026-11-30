@@ -1,0 +1,171 @@
+// Tests for scripts/pity-example.mjs: the pity figures of section 6 of GACHA-RATE-DESIGN-LOCK-PUBLIC.md.
+// node:test and node:assert only. Run: node --test scripts/pity-example.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chain, simulate, zScore, printed, PITY_SETUP } from './pity-example.mjs';
+import { missingRows } from './figures.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ENTRY = path.join(HERE, 'pity-example.mjs');
+const run = (entry, ...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8', timeout: 120000 });
+const readDoc = (rel) => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
+const pct = (x, d) => (x * 100).toFixed(d);
+
+// The locked example is walked once; every test below reads this one result.
+const C = chain();
+const ROWS = printed(PITY_SETUP, C);
+
+test('the legendary level: a cycle of 29.25 pulls, and 3.61% of cycles reach the forced pull', () => {
+  assert.equal(C.cycle.toFixed(2), '29.25');
+  assert.equal(pct(C.reachLegendary, 2), '3.61');
+});
+
+test('the epic floor: 30.72% of epic-level cycles reach the forced pull, inside the 0.30 to 0.60 band of I18', () => {
+  assert.equal(pct(C.reachEpic, 2), '30.72');
+  assert.ok(C.reachEpic >= 0.3 && C.reachEpic <= 0.6);
+});
+
+test('counting as if only an epic drop reset the epic counter gives the older 43.36%', () => {
+  assert.equal(pct(C.reachEpicIfOnlyEpicReset, 2), '43.36');
+  assert.ok(C.reachEpicIfOnlyEpicReset > C.reachEpic);
+});
+
+test('delivered rates: legendary 3.4193, epic 13.3910, rare 22.5638, common 60.6258 percent', () => {
+  assert.deepEqual(
+    ['legendary', 'epic', 'rare', 'common'].map((r) => pct(C.delivered[r], 4)),
+    ['3.4193', '13.3910', '22.5638', '60.6258'],
+  );
+});
+
+test('the delivered rates sum to 1 exactly, and the legendary rate is one drop per cycle', () => {
+  assert.equal(C.deliveredSumsToOne, true);
+  assert.ok(Math.abs(C.delivered.legendary * C.cycle - 1) < 1e-12);
+});
+
+test('with the epic floor out of reach, the cycle is the closed form (1 - (1 - q)^P) / q and epic stays at its base rate', () => {
+  const r = chain({ ...PITY_SETUP, pityLegendary: 20, pityEpic: 25 });
+  const q = 0.033;
+  assert.ok(Math.abs(r.cycle - (1 - (1 - q) ** 20) / q) < 1e-9, String(r.cycle));
+  assert.equal(r.reachEpic, 0);
+  // every pull but a forced legendary is free, so epic drops at B[epic] on those
+  assert.ok(Math.abs(r.delivered.epic - 0.0886663 * (1 - r.reachLegendary / r.cycle)) < 1e-9, String(r.delivered.epic));
+});
+
+test('a legendary threshold of 1 forces every pull: a cycle of one pull and nothing but legendary', () => {
+  const r = chain({ ...PITY_SETUP, pityLegendary: 1 });
+  assert.equal(r.cycle, 1);
+  assert.deepEqual(r.delivered, { legendary: 1, epic: 0, rare: 0, common: 0 });
+});
+
+test('a setup whose base rates do not sum to the unit, or whose threshold is not a positive integer, is refused', () => {
+  assert.throws(() => chain({ ...PITY_SETUP, base: { ...PITY_SETUP.base, common: 6401001n } }), RangeError);
+  assert.throws(() => chain({ ...PITY_SETUP, base: { legendary: 330000n, epic: 886663n, rare: 2382337n } }), RangeError);
+  assert.throws(() => chain({ ...PITY_SETUP, pityEpic: 0 }), RangeError);
+  assert.throws(() => chain({ ...PITY_SETUP, pityLegendary: 2.5 }), RangeError);
+  assert.throws(() => simulate({ pulls: 0, seed: 1 }), RangeError);
+});
+
+test('the seeded simulation lands within four standard errors of every exact delivered rate', () => {
+  const s = simulate({ pulls: 2000000, seed: 20261003 });
+  for (const r of ['legendary', 'epic', 'rare', 'common']) {
+    const z = zScore(s.share[r], C.delivered[r], s.pulls);
+    assert.ok(Math.abs(z) < 4, `${r}: z = ${z}`);
+  }
+});
+
+test('the simulation is the same run for the same seed, and a different run for another', () => {
+  const a = simulate({ pulls: 200000, seed: 7 });
+  assert.deepEqual(simulate({ pulls: 200000, seed: 7 }), a);
+  assert.notDeepEqual(simulate({ pulls: 200000, seed: 8 }).share, a.share);
+});
+
+test('every figure sits on its own claim line in both pages that carry section 6', () => {
+  assert.deepEqual(missingRows(ROWS, readDoc), []);
+});
+
+test('a changed delivered cell in the core document fails for that figure and that page only', () => {
+  const read = (rel) => {
+    const text = readDoc(rel);
+    if (rel !== 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md') return text;
+    assert.ok(text.includes('13.3910 %'), 'the delivered table carries 13.3910 % before the mutation');
+    return text.replace('13.3910 %', '13.3900 %');
+  };
+  assert.deepEqual(missingRows(ROWS, read).map((g) => [g.id, g.file]), [['delivered epic', 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md']]);
+});
+
+test('a changed reach on the pity line of the split page fails for that page only', () => {
+  const read = (rel) => (rel === 'docs/guides/pricing-and-example.md' ? readDoc(rel).replace('reach = 30.72%', 'reach = 43.36%') : readDoc(rel));
+  assert.deepEqual(missingRows(ROWS, read).map((g) => [g.id, g.file]), [['epic floor reach', 'docs/guides/pricing-and-example.md']]);
+});
+
+test('a changed figure in the sentence under the table fails although the table still prints it', () => {
+  const read = (rel) => {
+    const text = readDoc(rel);
+    if (rel !== 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md') return text;
+    assert.ok(text.includes('เป็น 13.3910% '), 'the sentence carries 13.3910% before the mutation');
+    return text.replace('เป็น 13.3910% ', 'เป็น 13.3900% ');
+  };
+  assert.deepEqual(missingRows(ROWS, read).map((g) => [g.id, g.file]), [['delivered epic, repeated in the sentence under the table', 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md']]);
+});
+
+test('a changed threshold in the document fails the setup row, so the script and the page cannot drift apart', () => {
+  const read = (rel) => (rel === 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md' ? readDoc(rel).replace('P[legendary] = 100 ', 'P[legendary] = 90  ') : readDoc(rel));
+  assert.deepEqual(missingRows(ROWS, read).map((g) => [g.id, g.file]), [['setup P[legendary]', 'GACHA-RATE-DESIGN-LOCK-PUBLIC.md']]);
+});
+
+test('--check exits 0 and prints a PASS summary against the shipped document', () => {
+  const r = run(ENTRY, '--check');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /SUM\(delivered\) = 1 exactly/);
+  assert.match(r.stdout, /pity-example: PASS \(17 figures at 34 claim lines\)/);
+});
+
+test('--check still runs when the script is reached through a linked folder', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pity-link-'));
+  const link = path.join(tmp, 'scripts-link');
+  try {
+    try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
+    const r = run(path.join(link, 'pity-example.mjs'), '--check');
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /pity-example: PASS \(17 figures at 34 claim lines\)/);
+  } finally {
+    // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
+    try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
+    fs.rmdirSync(tmp);
+  }
+});
+
+test('--check fails by name, with a summary, when the script that reads the claim lines is not beside it', () => {
+  // A copy of this script alone in an empty folder: scripts/figures.mjs cannot be loaded from there.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pity-alone-'));
+  const alone = path.join(tmp, 'pity-example.mjs');
+  try {
+    fs.copyFileSync(ENTRY, alone);
+    const r = run(alone, '--check');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /FAIL claim lines: scripts\/figures\.mjs, which reads them, could not be loaded \(ERR_MODULE_NOT_FOUND\)/);
+    assert.match(r.stdout, /pity-example: 1 FAIL, no claim line was read/);
+    assert.doesNotMatch(r.stdout + r.stderr, /\n\s+at /, 'no stack frame');
+  } finally {
+    fs.rmSync(alone, { force: true });
+    fs.rmdirSync(tmp);
+  }
+});
+
+test('an unknown flag is an error with the usage line on stderr', () => {
+  const r = run(ENTRY, '--chek');
+  assert.equal(r.status, 64);
+  assert.match(r.stderr, /unknown argument/);
+  assert.match(r.stderr, /usage:/);
+});
+
+test('--help prints usage to stdout and exits 0', () => {
+  const r = run(ENTRY, '--help');
+  assert.equal(r.status, 0);
+  assert.match(r.stdout, /usage: node scripts\/pity-example\.mjs/);
+});

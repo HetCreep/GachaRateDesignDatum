@@ -11,7 +11,7 @@
 //
 // What it covers: I2's two percentages, I9's pull count, and the arithmetic of section 5 (the mean and median of the
 // nine listed points, the daily wage and the price per pull). What it does NOT cover: the nine points themselves and
-// the wage inputs, which are measurements from outside sources, and section 6's locked example.
+// the wage inputs, which are measurements from outside sources. Section 6's pity figures are scripts/pity-example.mjs's.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +29,8 @@ export const I2_SETUP = Object.freeze({ bands: [500000n, 2500000n, 7000000n], un
 const roundDiv = (a, b) => (2n * a + b) / (2n * b); // round half up, exact for positive integers
 
 export function i2(poolSize, setup = I2_SETUP) {
-  if (!Number.isInteger(poolSize) || poolSize < setup.bands.length) throw new RangeError('poolSize must be an integer of at least one member per band');
+  if (setup.bands.length !== 3) throw new RangeError('this count is written for exactly three bands');
+  if (!Number.isInteger(poolSize) || poolSize < 3) throw new RangeError('poolSize must be an integer of at least one member per band');
   let dead = 0;
   let mixes = 0;
   for (let a = 1; a <= poolSize - 2; a++) {
@@ -83,7 +84,7 @@ const PRICE_PAGES = [DOC, 'docs/guides/pricing-and-example.md'];
 const rowI2 = (line) => line.startsWith('| **I2**');
 const rowI9 = (line) => line.startsWith('| **I9**');
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
-const lineDailyWage = (line) => line.includes('÷ 21.75');
+const lineDailyWage = (line) => line.includes(`÷ ${PRICE_SETUP.workingDays}`);
 const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
 
 export function printed() {
@@ -91,20 +92,22 @@ export function printed() {
   const b = i2(50);
   const n = i9();
   const p = price();
+  const check = `|SUM - 1| <= ${Number(I2_SETUP.toleranceUnits) / Number(I2_SETUP.unit)}`; // 1e-7, from the setup
   return [
-    { id: 'I2 pool 20', value: `${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break |SUM - 1| <= 1e-7`, site: rowI2, pages: RULES_PAGES },
-    { id: 'I2 pool 50', value: `${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break |SUM - 1| <= 1e-7`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 20', value: `${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 50', value: `${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
     { id: 'I9 pulls per pity fire', value: Math.round(n.pullsPerPityFire).toLocaleString('en-US'), how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
     { id: 'section 5 mean', value: `${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 median', value: `${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 daily wage', value: p.dailyWage.toFixed(2), how: '15,700 / 21.75', site: lineDailyWage, pages: PRICE_PAGES },
+    { id: 'section 5 daily wage', value: p.dailyWage.toFixed(2), how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.workingDays}`, site: lineDailyWage, pages: PRICE_PAGES },
     { id: 'section 5 price per pull', value: p.pricePerPull.toFixed(2), how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
   ];
 }
 
-// Every figure whose claim line is missing from a page, or does not print the figure. `read(relativePath)` returns
-// the page's text and may throw; a page that cannot be read fails every figure it carries, by name.
-export function missingAt(read) {
+// Every figure of `rows` whose claim line is missing from a page, or does not print the figure. A row is
+// { id, value, site(line), pages }. `read(relativePath)` returns the page's text and may throw; a page that cannot be
+// read fails every figure it carries, by name. scripts/pity-example.mjs checks its own rows through this function.
+export function missingRows(rows, read) {
   const texts = new Map();
   const linesOf = (page) => {
     if (!texts.has(page)) {
@@ -117,7 +120,7 @@ export function missingAt(read) {
     return texts.get(page);
   };
   const out = [];
-  for (const r of printed()) {
+  for (const r of rows) {
     for (const page of r.pages) {
       const lines = linesOf(page);
       if (typeof lines === 'string') { out.push({ id: r.id, file: page, why: `cannot be read (${lines})` }); continue; }
@@ -128,6 +131,9 @@ export function missingAt(read) {
   }
   return out;
 }
+
+// This script's own figures, checked.
+export const missingAt = (read) => missingRows(printed(), read);
 
 function main(argv) {
   const known = new Set(['--check', '--help', '-h']);
@@ -151,4 +157,17 @@ function main(argv) {
   return missing.length ? 1 : 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// ENTRY GUARD (the article template's text, scripts/release-notes.mjs): entry only, never on import.
+// Both sides go through realpath.native: a junction, a symlinked folder or a Windows 8.3 name spells one file two ways, and a guard that compares the path as typed
+// is false there and the script exits 0 having done nothing. If a side cannot be resolved the guard falls back to file identity and then to the plain paths, so a missing argv path is not this file:
+// a guard that answered "the entry" there would run the script on import.
+const fileIdentity = (p) => { try { const s = fs.statSync(p, { bigint: true }); return s.ino === 0n ? null : `${s.dev}:${s.ino}`; } catch { return null; } };
+const isEntry = () => {
+  const self = fileURLToPath(import.meta.url);
+  try { return fs.realpathSync.native(self) === fs.realpathSync.native(process.argv[1]); } catch {
+    const a = fileIdentity(self); const b = fileIdentity(process.argv[1]);
+    return a !== null && b !== null ? a === b : path.resolve(self) === path.resolve(process.argv[1]);
+  }
+};
+// END ENTRY GUARD
+if (process.argv[1] && isEntry()) process.exitCode = main(process.argv.slice(2));

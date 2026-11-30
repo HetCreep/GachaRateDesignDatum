@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { i2, i9, price, printed, missingAt, I2_SETUP } from './figures.mjs';
+import { i2, i9, price, printed, missingAt, missingRows, I2_SETUP } from './figures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY = path.join(HERE, 'figures.mjs');
@@ -97,6 +98,41 @@ test('--check exits 0 and prints a PASS summary against the shipped document', (
   const r = run('--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /figures: PASS \(7 figures at 14 claim lines\)/);
+});
+
+test('--check still runs when the script is reached through a linked folder', (t) => {
+  // A junction (Windows) or a symlink spells the script's path a second way; a guard that compares the path as typed
+  // would exit 0 there having checked nothing.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'figures-link-'));
+  const link = path.join(tmp, 'scripts-link');
+  try {
+    try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
+    const r = spawnSync(process.execPath, [path.join(link, 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /figures: PASS \(7 figures at 14 claim lines\)/);
+  } finally {
+    // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
+    try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
+    fs.rmdirSync(tmp);
+  }
+});
+
+test('I2 refuses a setup that does not have exactly three bands', () => {
+  assert.throws(() => i2(20, { ...I2_SETUP, bands: [1n, 2n, 3n, 4n] }), RangeError);
+  assert.throws(() => i2(20, { ...I2_SETUP, bands: [1n, 2n] }), RangeError);
+});
+
+test('missingRows names a page that cannot be read, for every figure it carries', () => {
+  const read = (rel) => { if (rel === 'docs/guides/pricing-and-example.md') throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return readDoc(rel); };
+  const gone = missingRows(printed(), read);
+  assert.equal(gone.length, 4);
+  assert.ok(gone.every((g) => g.file === 'docs/guides/pricing-and-example.md' && g.why === 'cannot be read (ENOENT)'));
+});
+
+test('a figure must be on every line that matches its claim site, not on one of them', () => {
+  const rows = [{ id: 'x', value: '42%', site: (line) => line.startsWith('| **X**'), pages: ['page.md'] }];
+  assert.deepEqual(missingRows(rows, () => '| **X** | 42% |\n'), []);
+  assert.deepEqual(missingRows(rows, () => '| **X** | 42% |\n| **X** | 41% |\n'), [{ id: 'x', file: 'page.md', why: 'the claim line does not print 42%' }]);
 });
 
 test('an unknown flag is an error with the usage line on stderr', () => {

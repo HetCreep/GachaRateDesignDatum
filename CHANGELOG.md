@@ -18,6 +18,38 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [2.0.2] - 2026-12-01
+
+Add a script that re-derives the pity figures of section 6
+
+### Added
+- `scripts/pity-example.mjs` re-derives section 6's pity figures: the reach of both pity levels, the
+  mean legendary cycle, and the delivered rate of the four bands. It reads the pity block, the
+  base-and-delivered table and the sentence under the table that repeats three of those figures:
+  17 figures at 34 claim lines in the core document and its split page. With `--check` it fails if
+  a figure's claim line no longer prints it; `--simulate` adds a seeded simulation as a second
+  check. Zero dependencies. Its test, `scripts/pity-example.test.mjs`, is listed in
+  `scripts/tests.txt` and runs in CI.
+- The sentence in the core document and in `docs/guides/pricing-and-example.md` that cites this
+  script.
+
+### Fixed
+- `scripts/figures.mjs --check` run through a linked folder (a junction or a symlink) exited 0 having
+  checked nothing. It now runs there. The entry guard is the article template's.
+
+### Changed
+- `scripts/figures.mjs` refuses a setup that does not have exactly three bands; it used to ignore
+  any band past the third. It takes the texts it prints from its own setup.
+- The release scripts, the release and source-watch workflows and the git hooks are re-copied from
+  the article template. They produce the same Release title and body as before from the same entry,
+  their comments lose the tracker's ticket ids and name the wide-text re-read, `.gitignore`'s
+  comments take the template's wording, `SECURITY.md`'s list of code takes the template's sentence
+  (which names any other code folder such as `.githooks/`), and the CodeRabbit configuration's
+  comments lose their ticket ids.
+- Version stamps moved to 2.0.2.
+
+No rule, BASE value or figure changed. A script, its test and its citation were added, and tooling was re-copied.
+
 ## [2.0.1] - 2026-11-30
 
 Add a script that re-derives the calculated figures

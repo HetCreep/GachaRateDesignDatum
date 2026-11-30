@@ -1,2 +1,3 @@
 # This room's own tests, one path per line, run by check.yml (the canon secret-scan tests run in the canon).
 scripts/figures.test.mjs
+scripts/pity-example.test.mjs
