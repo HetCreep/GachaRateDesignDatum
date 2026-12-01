@@ -1,6 +1,6 @@
 # CodeRabbit configuration for the article repo kind, DERIVED from the published-code canon, never retyped:
-# the hooks and scripts/** blocks are dropped (an article repository ships no hooks and no scripts of its own beyond the parity-held scanner copies, which keep their block);
-# the doc, workflow and scanner blocks and the knowledge_base block are the canon's, byte for byte (scripts/template-workflows.test.mjs holds that).
+# the `hooks/**` block is dropped (an article repository has no `hooks/` folder; its git hooks live in `.githooks/`, which that block never matched); the scripts block is kept for the scripts a room writes for itself, with its path widened to {scripts,tools}/** because an article room keeps checkers in tools/ too, the one named divergence;
+# the scripts, doc, workflow and scanner blocks and the knowledge_base block are the canon's otherwise, byte for byte (scripts/template-workflows.test.mjs holds that).
 #
 # CodeRabbit configuration for the published-code repo kind.
 #
@@ -24,10 +24,6 @@
 # THIS FILE NOW ALSO CARRIES WHAT THE REPOSITORY UI PAGE HELD (the head's order, 2026-10-26): the review language, the auto-review
 # settings, the path filters, the repository's own path instructions and its switch-offs. One home: whether a repository file
 # merges the UI layer is undocumented, so a setting kept in two places could silently read as only one of them.
-#
-# Named divergence from the template's second line above: this repository does ship scripts of its own
-# (scripts/figures.mjs and scripts/pity-example.mjs, with their tests). They are reviewed without the
-# published-code canon's scripts block, which the article kind does not carry.
 #
 # PRECEDENCE, from the vendor (docs.coderabbit.ai/guides/configuration-overview, "Understanding
 # configuration priority"): "Configuration sources don't merge by default." The repository
@@ -100,6 +96,13 @@ reviews:
     # SVG and image files.
     - "!assets/**"
   path_instructions:
+    # Restates scripts-quality.md section 1 (fail loud) and hooks-safety.md section 6, commandment 2 (zero dependencies).
+    - path: "{scripts,tools}/**"
+      instructions: |
+        Report a change that breaks any of these:
+        - Node built-in modules only: no npm install, no dependency declared in a manifest.
+        - A user-invoked script exits non-zero when any unit of work fails, and its done-summary line reports the failed count.
+        - A gate script wraps every per-item check, so one bad input produces a FAIL <item>: <reason> line while the remaining checks still run, and never a raw stack trace.
     # Restates DOC-PATTERN.md: "Data is verbatim from its source, never invented" and "a behaviour claim = the code".
     - path: "{README,SECURITY,CONTRIBUTING}.md"
       instructions: |
