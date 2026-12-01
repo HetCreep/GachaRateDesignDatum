@@ -9,8 +9,10 @@
 //        node scripts/figures.mjs --help
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
-// What it covers: I2's two percentages, I9's pull count, and the arithmetic of section 5 (the mean and median of the
-// nine listed points, the daily wage and the price per pull). What it does NOT cover: the nine points themselves and
+// What it covers: I2's two percentages, I9's pull count, the incident figures of I10 and I13 and section 7's pull
+// count (from the bases the source project recorded), and the arithmetic of section 5 (the mean and median of the
+// nine listed points, the daily wage and the price per pull). What it does NOT cover: I5c's "20 times" (no base was
+// recorded), the nine points themselves and
 // the wage inputs, which are measurements from outside sources. Section 6's pity figures are scripts/pity-example.mjs's.
 
 import fs from 'node:fs';
@@ -57,6 +59,57 @@ export function i9({ q, P } = I9_SETUP) {
   return { q, P, reach, cycle, pullsPerPityFire: cycle / reach };
 }
 
+// ---- the incident figures: I10, I13 and section 7's pull count ---------------------------------------------------
+// These come from the project the rule was written in. Each base below is that project's own value, stated so the
+// figure recomputes; the article's evidence note under the invariant table names the same values. I5c's "20 times"
+// has no recorded base and is not here.
+//
+// I13: pulls_to_terminal(i) = shards to the last star / (shards per duplicate x delivered rate of i) (section 2).
+// Setup: bands 0.05 / 0.25 / 0.70 with 1 / 2 / 2 members, rarest first, a pity at P = 30 on the top band, 27 shards
+// to the last star in every band (a rarity-blind ladder). Shards per duplicate: 1 in every band (what shipped) against
+// 10 / 5 / 1 keyed by rarity (the proposal the invariant stopped). The game lasts as long as its slowest character.
+export const I13_SETUP = Object.freeze({
+  bands: Object.freeze([Object.freeze({ base: 0.05, members: 1 }), Object.freeze({ base: 0.25, members: 2 }), Object.freeze({ base: 0.7, members: 2 })]),
+  P: 30,
+  shardsToTerminal: 27,
+  flatShards: Object.freeze([1, 1, 1]),
+  keyedShards: Object.freeze([10, 5, 1]),
+});
+
+export function i13(setup = I13_SETUP) {
+  const { bands, P, shardsToTerminal, flatShards, keyedShards } = setup;
+  for (const s of [flatShards, keyedShards]) {
+    if (s.length !== bands.length) throw new RangeError('one shard count per band');
+  }
+  const q = bands[0].base;
+  const deliveredTop = q / (1 - (1 - q) ** P); // 1 / E[cycle]
+  const perMember = bands.map((b, k) => (k === 0 ? deliveredTop : (b.base * (1 - deliveredTop)) / (1 - q)) / b.members);
+  const pulls = (shards) => perMember.map((d, k) => shardsToTerminal / (shards[k] * d));
+  const monotone = (xs) => xs.every((x, k) => k === 0 || xs[k - 1] >= x); // rarer never ends before commoner
+  const flat = pulls(flatShards);
+  const keyed = pulls(keyedShards);
+  return { perMember, flat, keyed, monotoneFlat: monotone(flat), monotoneKeyed: monotone(keyed), shorterBy: Math.max(...flat) / Math.max(...keyed) };
+}
+
+// I10: the per-character rate before and after the featured character was pulled out under the old u = 0 fallback,
+// as that project recorded them. The pool and the featured share behind 0.625% were not recorded, so only the two
+// rates are inputs here.
+export const I10_SETUP = Object.freeze({ beforePercent: 0.625, afterPercent: 5 });
+
+export function i10({ beforePercent, afterPercent } = I10_SETUP) {
+  if (!(beforePercent > 0) || !(afterPercent > 0)) throw new RangeError('both rates must be positive');
+  return { beforePercent, afterPercent, times: afterPercent / beforePercent };
+}
+
+// Section 7: the pity fires on the pull that follows P - 1 misses in a row (section 2), so a pool with no member at
+// the pity rarity succeeds P - 1 pulls and fails on every pull after. Setup: P = 30, that project's threshold.
+export const PITY_DEAD_END_SETUP = Object.freeze({ P: 30 });
+
+export function pityDeadEnd({ P } = PITY_DEAD_END_SETUP) {
+  if (!Number.isInteger(P) || P < 1) throw new RangeError('P must be a positive integer');
+  return { P, pullsBeforeForcedDraw: P - 1 };
+}
+
 // ---- section 5: the arithmetic over the nine listed points -------------------------------------------------------
 // The nine percentages are the document's own measurements (inputs here, not re-derived). The mean, the median,
 // the daily wage and the price per pull follow from them and from the wage line by arithmetic alone.
@@ -83,6 +136,13 @@ const RULES_PAGES = [DOC, 'docs/reference/rules-and-formula.md'];
 const PRICE_PAGES = [DOC, 'docs/guides/pricing-and-example.md'];
 const rowI2 = (line) => line.startsWith('| **I2**');
 const rowI9 = (line) => line.startsWith('| **I9**');
+const rowI10 = (line) => line.startsWith('| **I10**');
+const rowI13 = (line) => line.startsWith('| **I13**');
+const DEPARTURE_PAGES = [DOC, 'docs/explanation/departure.md'];
+const lineNoPityMember = (line) => line.includes('pool ที่ไม่มีสมาชิกที่ pity rarity');
+// The three incident values carry the space that stands before them on their claim lines, so a figure that gains a
+// leading digit ("18 เท่า" for "8 เท่า") is not read as the figure (scripts/pity-example.mjs writes its values the same way).
+const times = (x) => ` ${Number.isInteger(x) ? x : x.toFixed(1)} เท่า`; // "times", as the table prints it
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
 const lineDailyWage = (line) => line.includes(`÷ ${PRICE_SETUP.workingDays}`);
 const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
@@ -92,11 +152,17 @@ export function printed() {
   const b = i2(50);
   const n = i9();
   const p = price();
+  const j = i10();
+  const g = i13();
+  const d = pityDeadEnd();
   const check = `|SUM - 1| <= ${Number(I2_SETUP.toleranceUnits) / Number(I2_SETUP.unit)}`; // 1e-7, from the setup
   return [
     { id: 'I2 pool 20', value: `${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
     { id: 'I2 pool 50', value: `${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
     { id: 'I9 pulls per pity fire', value: Math.round(n.pullsPerPityFire).toLocaleString('en-US'), how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
+    { id: 'I10 rate jump', value: times(j.times), how: `${j.beforePercent.toFixed(3)}% to ${j.afterPercent.toFixed(3)}%, the two rates the source project recorded`, site: rowI10, pages: RULES_PAGES },
+    { id: 'I13 shorter game', value: times(g.shorterBy), how: `slowest character ${Math.max(...g.flat).toFixed(1)} pulls at shards ${I13_SETUP.flatShards.join('/')}, ${Math.max(...g.keyed).toFixed(1)} at ${I13_SETUP.keyedShards.join('/')} (keyed order ${g.keyed.map((x) => x.toFixed(1)).join(' / ')})`, site: rowI13, pages: RULES_PAGES },
+    { id: 'section 7 pulls before the forced draw', value: ` ${d.pullsBeforeForcedDraw} pull`, how: `P - 1 at P = ${d.P}`, site: lineNoPityMember, pages: DEPARTURE_PAGES },
     { id: 'section 5 mean', value: `${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 median', value: `${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 daily wage', value: p.dailyWage.toFixed(2), how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.workingDays}`, site: lineDailyWage, pages: PRICE_PAGES },

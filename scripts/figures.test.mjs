@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { i2, i9, price, printed, missingAt, missingRows, I2_SETUP } from './figures.mjs';
+import { i2, i9, i10, i13, pityDeadEnd, price, printed, missingAt, missingRows, I2_SETUP, I13_SETUP } from './figures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY = path.join(HERE, 'figures.mjs');
@@ -90,14 +90,14 @@ test('a changed price line in the split page fails the check for that page only'
 test('a page that lost its claim line fails by name, never passes as nothing to check', () => {
   const read = (rel) => (rel === 'docs/reference/rules-and-formula.md' ? 'no table here' : readDoc(rel));
   const gone = missingAt(read);
-  assert.equal(gone.length, 3);
+  assert.deepEqual(gone.map((g) => g.id), ['I2 pool 20', 'I2 pool 50', 'I9 pulls per pity fire', 'I10 rate jump', 'I13 shorter game']); // every figure that page carries
   assert.ok(gone.every((g) => g.file === 'docs/reference/rules-and-formula.md' && g.why === 'claim line not found'));
 });
 
 test('--check exits 0 and prints a PASS summary against the shipped document', () => {
   const r = run('--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /figures: PASS \(7 figures at 14 claim lines\)/);
+  assert.match(r.stdout, /figures: PASS \(10 figures at 20 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -109,7 +109,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = spawnSync(process.execPath, [path.join(link, 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /figures: PASS \(7 figures at 14 claim lines\)/);
+    assert.match(r.stdout, /figures: PASS \(10 figures at 20 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -146,4 +146,64 @@ test('--help prints usage to stdout and exits 0', () => {
   const r = run('--help');
   assert.equal(r.status, 0);
   assert.match(r.stdout, /usage: node scripts\/figures\.mjs/);
+});
+
+// ---- the incident figures (I10, I13, section 7): bases taken from the project the rule was written in ----------
+
+test('I13: shards keyed by rarity over a rarity-blind ladder end the rarest character first and shorten the game 5.4 times', () => {
+  const r = i13();
+  assert.deepEqual(r.flat.map((x) => x.toFixed(1)), ['424.1', '219.2', '78.3']);
+  assert.deepEqual(r.keyed.map((x) => x.toFixed(1)), ['42.4', '43.8', '78.3']);
+  assert.equal(r.monotoneFlat, true);
+  assert.equal(r.monotoneKeyed, false);
+  assert.equal(r.shorterBy.toFixed(1), '5.4');
+});
+
+test('I13: the same shard count in every band changes no order, so the factor is 1', () => {
+  const r = i13({ ...I13_SETUP, keyedShards: I13_SETUP.flatShards });
+  assert.equal(r.monotoneKeyed, true);
+  assert.equal(r.shorterBy, 1);
+});
+
+test('I13 refuses a shard list that does not have one entry per band', () => {
+  assert.throws(() => i13({ ...I13_SETUP, keyedShards: [10, 5] }), RangeError);
+});
+
+test('I10: 0.625% to 5.000% is a jump of 8 times', () => {
+  assert.equal(i10().times, 8);
+  assert.equal(i10({ beforePercent: 1.25, afterPercent: 5 }).times, 4);
+  assert.throws(() => i10({ beforePercent: 0, afterPercent: 5 }), RangeError);
+});
+
+test('section 7: with P = 30 a pool with no member at the pity rarity succeeds 29 pulls before the forced draw', () => {
+  assert.equal(pityDeadEnd().pullsBeforeForcedDraw, 29);
+  assert.equal(pityDeadEnd({ P: 90 }).pullsBeforeForcedDraw, 89);
+  assert.throws(() => pityDeadEnd({ P: 0 }), RangeError);
+});
+
+test('the three incident figures are rows of printed(), each on its own claim line', () => {
+  const rows = printed().filter((r) => /^(I10|I13|section 7)/.test(r.id));
+  assert.deepEqual(rows.map((r) => r.value), [' 8 เท่า', ' 5.4 เท่า', ' 29 pull']); // each with the space that stands before it on its claim line
+  assert.deepEqual(missingRows(rows, readDoc), []);
+});
+
+test('a changed I13 cell fails the check for the table row', () => {
+  const read = (page) => readDoc(page).replace('เกมสั้นลง 5.4 เท่า', 'เกมสั้นลง 6.4 เท่า');
+  const missing = missingAt(read).map((m) => m.id);
+  assert.ok(missing.includes('I13 shorter game'), JSON.stringify(missing));
+  assert.ok(!missing.includes('I10 rate jump'), JSON.stringify(missing));
+});
+
+test('a changed pull count in section 7 fails the check in the page that changed', () => {
+  const read = (page) => (page.startsWith('docs/') ? readDoc(page).replace('29 pull', '30 pull') : readDoc(page));
+  const missing = missingAt(read).filter((m) => m.id.startsWith('section 7'));
+  assert.deepEqual(missing.map((m) => m.file), ['docs/explanation/departure.md']);
+});
+
+test('an incident figure that gains a leading digit fails the check (18 for 8, 15.4 for 5.4, 129 for 29)', () => {
+  const swaps = [['กระโดด 8 เท่า', 'กระโดด 18 เท่า', 'I10 rate jump'], ['เกมสั้นลง 5.4 เท่า', 'เกมสั้นลง 15.4 เท่า', 'I13 shorter game'], ['สำเร็จ 29 pull', 'สำเร็จ 129 pull', 'section 7 pulls before the forced draw']];
+  for (const [from, to, id] of swaps) {
+    const missing = missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
+    assert.ok(missing.includes(id), `${to}: ${JSON.stringify(missing)}`);
+  }
 });
