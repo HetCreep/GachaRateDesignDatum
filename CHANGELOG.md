@@ -18,7 +18,9 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
-## [Unreleased]
+## [2.0.3] - 2026-12-01
+
+Add a dated section 5 note, source incident figures, correct three claims
 
 ### Added
 - A dated note in section 5 of the core document and of the pricing page: six of the nine points reproduce
