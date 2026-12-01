@@ -18,6 +18,26 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [Unreleased]
+
+### Added
+- A dated note in section 5 of the core document and of the pricing page: six of the nine points reproduce
+  from public sources read on 2026-12-01, three are estimates that could not be reproduced, and a comparison
+  set (1.29% and ฿9.40) sits beside the figures the article keeps (1.15% and ฿8.30).
+
+### Changed
+- Section 5 states the conversion used for all nine points (monthly wage ÷ 21.75) and that 21.75 is paid
+  days, not working days.
+- Section 5 gives the OECD figure of about 55% against the median wage, and marks the 18-26% and 47-66%
+  figures as estimates for which no public source was found.
+- Section 5 replaces the claim that SEA prices sit 50-70% below the dollar price with one dated example,
+  and states that a local price is not always the dollar price times the exchange rate.
+- The incident figures of I10, I13 and section 7 now say where they come from; I5c is named as a figure of
+  the project the rules came from. `scripts/figures.mjs` recomputes I10, I13 and the 29 pulls.
+- `scripts/figures.mjs` recomputes the comparison set of section 5 and counts the six points that reproduce;
+  every checked value carries the character before it, so a figure that gains a leading digit fails the check;
+  `--check` reads 14 figures at 28 claim lines.
+
 ## [2.0.2] - 2026-12-01
 
 Add a script that re-derives the pity figures of section 6

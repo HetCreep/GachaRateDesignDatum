@@ -4,14 +4,15 @@
 // rule decides the answer.
 //
 // Usage: node scripts/figures.mjs            prints every figure with the setup it was computed from
-//        node scripts/figures.mjs --check    also reads the document and its two split pages and fails (exit 1) if a
-//                                            figure is not on its own claim line in any of them
+//        node scripts/figures.mjs --check    also reads the document and the split pages that carry a figure, and
+//                                            fails (exit 1) if a figure is not on its own claim line in any of them
 //        node scripts/figures.mjs --help
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
 // What it covers: I2's two percentages, I9's pull count, the incident figures of I10 and I13 and section 7's pull
 // count (from the bases the source project recorded), and the arithmetic of section 5 (the mean and median of the
-// nine listed points, the daily wage and the price per pull). What it does NOT cover: I5c's "20 times" (no base was
+// nine listed points, the daily wage and the price per pull, and the comparison set of 2026-12-01 from its listed
+// prices and wages). What it does NOT cover: I5c's "20 times" (no base was
 // recorded), the nine points themselves and
 // the wage inputs, which are measurements from outside sources. Section 6's pity figures are scripts/pity-example.mjs's.
 
@@ -88,7 +89,7 @@ export function i13(setup = I13_SETUP) {
   const monotone = (xs) => xs.every((x, k) => k === 0 || xs[k - 1] >= x); // rarer never ends before commoner
   const flat = pulls(flatShards);
   const keyed = pulls(keyedShards);
-  return { perMember, flat, keyed, monotoneFlat: monotone(flat), monotoneKeyed: monotone(keyed), shorterBy: Math.max(...flat) / Math.max(...keyed) };
+  return { flat, keyed, monotoneFlat: monotone(flat), monotoneKeyed: monotone(keyed), shorterBy: Math.max(...flat) / Math.max(...keyed) };
 }
 
 // I10: the per-character rate before and after the featured character was pulled out under the old u = 0 fallback,
@@ -116,16 +117,60 @@ export function pityDeadEnd({ P } = PITY_DEAD_END_SETUP) {
 export const PRICE_SETUP = Object.freeze({
   points: [0.94, 0.98, 1.0, 1.08, 1.15, 1.32, 1.48, 3.36, 4.2],
   monthlyWageBaht: 15700,
-  workingDays: 21.75,
+  paidDays: 21.75,
 });
 
-export function price({ points, monthlyWageBaht, workingDays } = PRICE_SETUP) {
-  const sorted = [...points].sort((x, y) => x - y);
-  const mean = sorted.reduce((s, x) => s + x, 0) / sorted.length;
+const stats = (xs) => {
+  const sorted = [...xs].sort((x, y) => x - y);
   const mid = sorted.length >> 1;
-  const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-  const dailyWage = monthlyWageBaht / workingDays;
-  return { mean, median, min: sorted[0], max: sorted[sorted.length - 1], dailyWage, pricePerPull: (median / 100) * dailyWage };
+  return { mean: sorted.reduce((s, x) => s + x, 0) / sorted.length, median: sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2, min: sorted[0], max: sorted[sorted.length - 1] };
+};
+
+export function price({ points, monthlyWageBaht, paidDays } = PRICE_SETUP) {
+  const s = stats(points);
+  const dailyWage = monthlyWageBaht / paidDays;
+  return { ...s, dailyWage, pricePerPull: (s.median / 100) * dailyWage };
+}
+
+// ---- section 5: the comparison set of 2026-12-01 ------------------------------------------------------------------
+// The nine points collected again from public sources read on 2026-12-01; the note under the price block names the
+// sources. Inputs: the price of one pull at each point (local currency) and each country's average wage, as the
+// source project recorded it ("then") and as read on that day ("now"). A daily wage is the monthly wage / 21.75 paid
+// days (a yearly wage / 12 first, a weekly wage x 52 / 12 first): the source project did not record its conversion,
+// and this one gives six of its nine points back. A point reproduces when the price now over the wage then lands
+// within `tolerance` of the old point. The United States wage is a median (the source's own choice); the others are means.
+const perPull = (price, units, unitsPerPull) => price / (units / unitsPerPull);
+const BLUE_ARCHIVE_TIERS = [[1500, 60], [4400, 179], [9900, 420], [15000, 660], [29000, 1350], [49000, 2300], [99000, 4800]].map(([won, pyroxene]) => perPull(won, pyroxene, 120));
+export const COMPARISON_SETUP = Object.freeze({
+  paidDays: 21.75,
+  tolerance: 0.01,
+  monthlyWageThen: Object.freeze({ JP: 398000, KR: 4247765, US: (1250 * 52) / 12, CN: 124110 / 12 }),
+  monthlyWageNow: Object.freeze({ JP: 4870000 / 12, KR: 4610000, US: (1232 * 52) / 12, CN: 129441 / 12 }),
+  monthlyWageBahtNow: 15853.1,
+  // label, the old point (PRICE_SETUP.points, same order), the country whose wage divides it, the price of one pull now
+  points: Object.freeze([
+    Object.freeze(['Korea, Blue Archive (mean)', 0.94, 'KR', stats(BLUE_ARCHIVE_TIERS).mean]), // seven regular packs, 120 per pull
+    Object.freeze(['Japan, FGO best', 0.98, 'JP', perPull(10000, 168, 3)]), // 10,000 yen = 168 Saint Quartz, 3 per summon
+    Object.freeze(['United States, Genshin', 1.0, 'US', perPull(99.99, 6480, 160)]), // $99.99 = 6,480, bonus not counted
+    Object.freeze(['United States, FEH best', 1.08, 'US', perPull(74.99, 140, 5)]), // $74.99 = 140 orbs, 5 per summon
+    Object.freeze(['Korea, Blue Archive (median)', 1.15, 'KR', stats(BLUE_ARCHIVE_TIERS).median]),
+    Object.freeze(['United States, FEH smallest', 1.32, 'US', perPull(1.99, 3, 5)]), // $1.99 = 3 orbs
+    Object.freeze(['Japan, FGO smallest', 1.48, 'JP', perPull(480, 5, 3)]), // 480 yen = 4 + 1 Saint Quartz
+    Object.freeze(['China, Genshin and HSR', 3.36, 'CN', perPull(6, 60, 160)]), // 6 yuan = 60, 160 per pull
+    Object.freeze(['China, Arknights', 4.2, 'CN', perPull(6, 180, 600)]), // 6 yuan = 180 Orundum, 600 per headhunt
+  ]),
+});
+
+export function comparison(setup = COMPARISON_SETUP) {
+  const percent = (pricePerPull, monthlyWage) => Number(((100 * pricePerPull * setup.paidDays) / monthlyWage).toFixed(2)); // as printed, two decimals
+  const rows = setup.points.map(([label, old, country, pricePerPull]) => {
+    if (!(setup.monthlyWageThen[country] > 0) || !(setup.monthlyWageNow[country] > 0)) throw new RangeError(`no wage for ${country}`);
+    const then = percent(pricePerPull, setup.monthlyWageThen[country]);
+    return { label, old, pricePerPull, then, now: percent(pricePerPull, setup.monthlyWageNow[country]), reproduces: Math.abs(then - old) <= setup.tolerance + 1e-9 };
+  });
+  const s = stats(rows.map((r) => r.now));
+  const dailyWage = setup.monthlyWageBahtNow / setup.paidDays;
+  return { rows, reproduced: rows.filter((r) => r.reproduces).length, ...s, dailyWage, pricePerPull: (s.median / 100) * dailyWage };
 }
 
 // ---- the figures as the document prints them -------------------------------------------------------------------
@@ -140,12 +185,17 @@ const rowI10 = (line) => line.startsWith('| **I10**');
 const rowI13 = (line) => line.startsWith('| **I13**');
 const DEPARTURE_PAGES = [DOC, 'docs/explanation/departure.md'];
 const lineNoPityMember = (line) => line.includes('pool ที่ไม่มีสมาชิกที่ pity rarity');
-// The three incident values carry the space that stands before them on their claim lines, so a figure that gains a
-// leading digit ("18 เท่า" for "8 เท่า") is not read as the figure (scripts/pity-example.mjs writes its values the same way).
+// Every value carries the character that stands before it on its claim line (a space, or the baht sign), so a figure
+// that gains a leading digit ("18 เท่า" for "8 เท่า", "฿18.30" for "฿8.30") is not read as the figure
+// (scripts/pity-example.mjs writes its values the same way).
 const times = (x) => ` ${Number.isInteger(x) ? x : x.toFixed(1)} เท่า`; // "times", as the table prints it
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
-const lineDailyWage = (line) => line.includes(`÷ ${PRICE_SETUP.workingDays}`);
+const lineDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ ฿');
 const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
+// The comparison set's three lines carry its name, so they are never read as the claim lines above.
+const lineCmpMeanMedian = (line) => /^ชุดเทียบ.*ค่าเฉลี่ย \d/.test(line);
+const lineCmpDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ (ชุดเทียบ) ฿');
+const lineCmpPrice = (line) => line.startsWith('ราคาต่อ pull (ชุดเทียบ) =');
 
 export function printed() {
   const a = i2(20);
@@ -155,18 +205,24 @@ export function printed() {
   const j = i10();
   const g = i13();
   const d = pityDeadEnd();
+  const c = comparison();
   const check = `|SUM - 1| <= ${Number(I2_SETUP.toleranceUnits) / Number(I2_SETUP.unit)}`; // 1e-7, from the setup
   return [
-    { id: 'I2 pool 20', value: `${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
-    { id: 'I2 pool 50', value: `${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
-    { id: 'I9 pulls per pity fire', value: Math.round(n.pullsPerPityFire).toLocaleString('en-US'), how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
+    { id: 'I2 pool 20', value: ` ${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 50', value: ` ${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I9 pulls per pity fire', value: ` ${Math.round(n.pullsPerPityFire).toLocaleString('en-US')}`, how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
     { id: 'I10 rate jump', value: times(j.times), how: `${j.beforePercent.toFixed(3)}% to ${j.afterPercent.toFixed(3)}%, the two rates the source project recorded`, site: rowI10, pages: RULES_PAGES },
     { id: 'I13 shorter game', value: times(g.shorterBy), how: `slowest character ${Math.max(...g.flat).toFixed(1)} pulls at shards ${I13_SETUP.flatShards.join('/')}, ${Math.max(...g.keyed).toFixed(1)} at ${I13_SETUP.keyedShards.join('/')} (keyed order ${g.keyed.map((x) => x.toFixed(1)).join(' / ')})`, site: rowI13, pages: RULES_PAGES },
     { id: 'section 7 pulls before the forced draw', value: ` ${d.pullsBeforeForcedDraw} pull`, how: `P - 1 at P = ${d.P}`, site: lineNoPityMember, pages: DEPARTURE_PAGES },
-    { id: 'section 5 mean', value: `${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 median', value: `${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 daily wage', value: p.dailyWage.toFixed(2), how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.workingDays}`, site: lineDailyWage, pages: PRICE_PAGES },
-    { id: 'section 5 price per pull', value: p.pricePerPull.toFixed(2), how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
+    { id: 'section 5 mean', value: ` ${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 median', value: ` ${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 daily wage', value: `฿${p.dailyWage.toFixed(2)}`, how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.paidDays}`, site: lineDailyWage, pages: PRICE_PAGES },
+    { id: 'section 5 price per pull', value: `฿${p.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
+    { id: 'section 5 old points that reproduce', value: `${c.reproduced} of ${c.rows.length}`, how: `at the wages the source used, within ${COMPARISON_SETUP.tolerance}; not reproduced: ${c.rows.filter((r) => !r.reproduces).map((r) => `${r.label} ${r.old.toFixed(2)} against ${r.then.toFixed(2)}`).join(', ')}`, site: null, pages: [] },
+    { id: 'section 5 comparison mean', value: ` ${c.mean.toFixed(2)}%`, how: `mean of ${c.rows.map((r) => r.now.toFixed(2)).join(' ')}`, site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison median', value: ` ${c.median.toFixed(2)}%`, how: 'median of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison daily wage', value: `฿${c.dailyWage.toFixed(2)}`, how: `${COMPARISON_SETUP.monthlyWageBahtNow.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${COMPARISON_SETUP.paidDays}`, site: lineCmpDailyWage, pages: PRICE_PAGES },
+    { id: 'section 5 comparison price per pull', value: `฿${c.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: lineCmpPrice, pages: PRICE_PAGES },
   ];
 }
 
@@ -209,7 +265,7 @@ function main(argv) {
     return 64;
   }
   if (argv.includes('--help') || argv.includes('-h')) {
-    console.log('usage: node scripts/figures.mjs [--check]\nRe-derives the calculated figures of ' + DOC + '.\n--check also fails if a figure\'s claim line, in the core document or either split page, no longer prints it.\nReport a problem: this repository\'s issues (CONTRIBUTING.md).');
+    console.log('usage: node scripts/figures.mjs [--check]\nRe-derives the calculated figures of ' + DOC + '.\n--check also fails if a figure\'s claim line, in the core document or a split page that carries it, no longer prints it.\nReport a problem: this repository\'s issues (CONTRIBUTING.md).');
     return 0;
   }
   const rows = printed();
@@ -219,7 +275,8 @@ function main(argv) {
   const missing = missingAt((page) => fs.readFileSync(path.join(root, page), 'utf8'));
   for (const m of missing) console.log(`FAIL ${m.id} in ${m.file}: ${m.why}`);
   const sites = rows.reduce((n, r) => n + r.pages.length, 0);
-  console.log(missing.length ? `figures: ${missing.length} FAIL of ${sites} claim lines` : `figures: PASS (${rows.length} figures at ${sites} claim lines)`);
+  const checked = rows.filter((r) => r.pages.length).length; // a row with no page is printed, not checked
+  console.log(missing.length ? `figures: ${missing.length} FAIL of ${sites} claim lines` : `figures: PASS (${checked} figures at ${sites} claim lines)`);
   return missing.length ? 1 : 0;
 }
 

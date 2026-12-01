@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { i2, i9, i10, i13, pityDeadEnd, price, printed, missingAt, missingRows, I2_SETUP, I13_SETUP } from './figures.mjs';
+import { i2, i9, i10, i13, pityDeadEnd, price, comparison, printed, missingAt, missingRows, I2_SETUP, I13_SETUP, PRICE_SETUP, COMPARISON_SETUP } from './figures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENTRY = path.join(HERE, 'figures.mjs');
@@ -57,7 +57,7 @@ test('section 5 arithmetic: mean 1.72, median 1.15, daily wage 721.84, price 8.3
 });
 
 test('the median of an even number of points is the mean of the middle two', () => {
-  assert.equal(price({ points: [1, 2, 3, 10], monthlyWageBaht: 100, workingDays: 1 }).median, 2.5);
+  assert.equal(price({ points: [1, 2, 3, 10], monthlyWageBaht: 100, paidDays: 1 }).median, 2.5);
 });
 
 const readDoc = (rel) => fs.readFileSync(path.join(HERE, '..', rel), 'utf8');
@@ -97,7 +97,7 @@ test('a page that lost its claim line fails by name, never passes as nothing to 
 test('--check exits 0 and prints a PASS summary against the shipped document', () => {
   const r = run('--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /figures: PASS \(10 figures at 20 claim lines\)/);
+  assert.match(r.stdout, /figures: PASS \(14 figures at 28 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -109,7 +109,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = spawnSync(process.execPath, [path.join(link, 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /figures: PASS \(10 figures at 20 claim lines\)/);
+    assert.match(r.stdout, /figures: PASS \(14 figures at 28 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -125,7 +125,7 @@ test('I2 refuses a setup that does not have exactly three bands', () => {
 test('missingRows names a page that cannot be read, for every figure it carries', () => {
   const read = (rel) => { if (rel === 'docs/guides/pricing-and-example.md') throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return readDoc(rel); };
   const gone = missingRows(printed(), read);
-  assert.equal(gone.length, 4);
+  assert.equal(gone.length, 8); // section 5's four figures and the comparison set's four
   assert.ok(gone.every((g) => g.file === 'docs/guides/pricing-and-example.md' && g.why === 'cannot be read (ENOENT)'));
 });
 
@@ -206,4 +206,56 @@ test('an incident figure that gains a leading digit fails the check (18 for 8, 1
     const missing = missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
     assert.ok(missing.includes(id), `${to}: ${JSON.stringify(missing)}`);
   }
+});
+
+test('section 5 comparison set: six old points reproduce, median 1.29, mean 1.75, daily wage 728.88, price 9.40', () => {
+  const c = comparison();
+  assert.equal(c.reproduced, 6);
+  assert.deepEqual(c.rows.filter((r) => !r.reproduces).map((r) => r.label), ['Korea, Blue Archive (mean)', 'Korea, Blue Archive (median)', 'Japan, FGO smallest']);
+  assert.deepEqual(c.rows.map((r) => r.now), [1.29, 0.96, 1.01, 1.09, 1.29, 1.35, 1.54, 3.23, 4.03]);
+  // the price of one pull at each point, in its own currency; the two Blue Archive prices (mean and median of the seven packs) differ only here
+  assert.deepEqual(c.rows.map((r) => r.pricePerPull.toFixed(2)), ['2730.69', '178.57', '2.47', '2.68', '2727.27', '3.32', '288.00', '16.00', '20.00']);
+  assert.equal(c.median.toFixed(2), '1.29');
+  assert.equal(c.mean.toFixed(2), '1.75');
+  assert.equal(`${c.min.toFixed(2)}-${c.max.toFixed(2)}`, '0.96-4.03');
+  assert.equal(c.dailyWage.toFixed(2), '728.88');
+  assert.equal(c.pricePerPull.toFixed(2), '9.40');
+});
+
+test('section 5 comparison set: the old points it is read against are section 5\'s own nine, in order', () => {
+  assert.deepEqual(COMPARISON_SETUP.points.map((p) => p[1]), PRICE_SETUP.points);
+});
+
+test('section 5 comparison set: a point one hundredth off still reproduces, two hundredths off does not', () => {
+  const at = (old) => comparison({ ...COMPARISON_SETUP, points: [['x', old, 'JP', (0.0098 * 398000) / 21.75]] }).rows[0];
+  assert.equal(at(0.98).then, 0.98);
+  assert.equal(at(0.99).reproduces, true);
+  assert.equal(at(1.0).reproduces, false);
+});
+
+test('section 5 comparison set: a point whose country has no wage is refused by name', () => {
+  assert.throws(() => comparison({ ...COMPARISON_SETUP, points: [['x', 1, 'TH', 1]] }), /no wage for TH/);
+});
+
+test('every checked value carries the character before it, so a figure that gains a leading digit fails its check', () => {
+  const rows = printed().filter((r) => r.pages.length);
+  assert.equal(rows.length, 14);
+  for (const r of rows) {
+    assert.match(r.value, /^[ ฿]/, `${r.id} has no left boundary: ${JSON.stringify(r.value)}`);
+    const grown = r.value[0] + '1' + r.value.slice(1); // " 8 เท่า" becomes " 18 เท่า", "฿8.30" becomes "฿18.30"
+    const read = (page) => readDoc(page).split(/\r?\n/).map((l) => (r.site(l) ? l.replace(r.value, grown) : l)).join('\n');
+    assert.ok(missingAt(read).some((m) => m.id === r.id), `${r.id}: ${JSON.stringify(grown)} was read as the figure`);
+  }
+});
+
+test('the comparison set\'s lines are not read as section 5\'s own claim lines, nor the other way round', () => {
+  const ids = (from, to) => missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
+  assert.deepEqual([...new Set(ids('= ฿728.88/วัน', '= ฿728.89/วัน'))], ['section 5 comparison daily wage']);
+  assert.deepEqual([...new Set(ids('= ฿721.84/วัน', '= ฿721.85/วัน'))], ['section 5 daily wage']);
+});
+
+test('a figure that is printed and not checked names no page and is left out of the count', () => {
+  const info = printed().filter((r) => !r.pages.length);
+  assert.deepEqual(info.map((r) => [r.id, r.value]), [['section 5 old points that reproduce', '6 of 9']]);
+  assert.deepEqual(missingRows(info, () => { throw new Error('never read'); }), []);
 });
