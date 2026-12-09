@@ -18,6 +18,12 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [Unreleased]
+
+### Changed
+- The release scripts, the check and release workflows, the secret gate and the secret scanner with their tests, and the CodeRabbit configuration are copied again from the article template. A release now refuses to post when its tag has moved since it was checked, and the release notes check refuses a top CHANGELOG heading that is not a version. The push-time secret gate reads a new branch whole when a push names a bare URL. The CodeRabbit configuration reviews `scripts/` and `tools/`, and names `npx prettier@3` as the one exception to the scripts' zero-dependency rule.
+- The release-notes script deletes its temporary file only when the run created it.
+
 ## [2.0.3] - 2026-12-01
 
 Add a dated section 5 note, source incident figures, correct three claims
