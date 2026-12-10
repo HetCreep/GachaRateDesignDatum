@@ -21,8 +21,8 @@ which surface an entry applies to would state something false of the other surfa
 ## [Unreleased]
 
 ### Changed
-- The release scripts, the check and release workflows, the secret gate and the secret scanner with their tests, and the CodeRabbit configuration are copied again from the article template. A release now refuses to post when its tag was moved between the check of the tag and the checkout of the tagged tree, and the release notes check refuses a top CHANGELOG heading that is not a version. The push-time secret gate reads a new branch whole when a push names a bare URL. It reads every pushed commit with replace refs off and with its own diff options, so a replace ref or the pusher's git configuration cannot hide an added line or a commit message. The CodeRabbit configuration reviews `scripts/` and `tools/`, and names `npx prettier@3` as the one exception to the scripts' zero-dependency rule.
-- The release-notes script deletes its temporary file only when the run created it.
+- The release scripts, the check and release workflows, the secret gate and the secret scanner with their tests, and the CodeRabbit configuration are copied again from the article template. A release now refuses to post when its tag was moved between the check of the tag and the checkout of the tagged tree, and the release notes check refuses a top CHANGELOG heading that is not a version. The push-time secret gate reads a new branch whole when a push names a bare URL. It reads every pushed commit with replace refs off and with its own diff options, so a replace ref or the pusher's git configuration cannot hide an added line or a commit message. The CodeRabbit configuration names `npx prettier@3` as the one exception to the scripts' zero-dependency rule.
+- Not recorded when it shipped: version 2.0.3 already carried an earlier copy from the article template, in which the release-notes script deletes its temporary file only when the run created it and the CodeRabbit configuration reviews `scripts/` and `tools/`.
 
 ## [2.0.3] - 2026-12-01
 
