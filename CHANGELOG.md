@@ -18,9 +18,12 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
-## [Unreleased]
+## [2.0.4] - 2026-12-22
+
+Narrow two claims to the figures the article prints
 
 ### Changed
+- Two claims wider than the article's own figures are narrowed. The roster sentence of the exemplar section now names the three games whose roster count is printed before and after (Genshin grew least, 1.6 times), and says the article gives no figure for how much the other two grew; the display heading names the three games that are warnings, because FGO is a positive case. `docs/explanation/exemplar.md` carries the same change. No band rate is changed.
 - The release scripts, the check and release workflows, the secret gate and the secret scanner with their tests, and the CodeRabbit configuration are copied again from the article template. A release now refuses to post when its tag was moved between the check of the tag and the checkout of the tagged tree, and the release notes check refuses a top CHANGELOG heading that is not a version. The push-time secret gate reads a new branch whole when a push names a bare URL. It reads every pushed commit with replace refs off and with its own diff options, so a replace ref or the pusher's git configuration cannot hide an added line or a commit message. The CodeRabbit configuration names `npx prettier@3` as the one exception to the scripts' zero-dependency rule.
 - The secret scanner, its gate and their tests, and the workflows' `actions/setup-node` pin (v7.2.0), are copied again from the article template. The scanner now also finds a password in a `.netrc` file, on the keyword's line or the next, and a private key kept in a binary container. It reads a key in a wide spelling up to a bound of 8 MiB, and the gate refuses a push when such a run was cut there, whatever is acknowledged. The gate's report names every match instead of the first five.
 - `scripts/figures.mjs --check` also reads the two ranges and the nine comparison points of section 5: 17 figures at 34 claim lines. No published figure changed.
