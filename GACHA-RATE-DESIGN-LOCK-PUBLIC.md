@@ -197,7 +197,12 @@ pulls_to_terminal(i) = SUM(L[rarity(i)][k]) / (S[rarity(i)] * D_char(i))
 นี่คือส่วนที่ทำให้เอกสารนี้ต่างจาก "best practice" ทุกบรรทัดในกฎข้างบนมาจากพฤติกรรมที่วัดได้ของ
 เกมที่เผยแพร่เรตของตัวเองไว้ ไม่ใช่จากความเห็น
 
-![ตารางเปรียบเทียบ 6 เกม (Genshin, Honkai Star Rail, Arknights, FGO, Fire Emblem Heroes, Blue Archive) ต่อ 4 คุณสมบัติ: band rate คงที่, pool ขยับแทนการปรับ rate, duplicate จัดชั้นตามความหายาก, multi-pull ราคาต่อครั้งเท่ากันเป๊ะ (d=0) — เครื่องหมายถูกต่อช่องที่มีแหล่งอ้างอิงระบุ เส้นประต่อช่องที่ไม่มีข้อมูลระบุไว้](assets/g1-exemplar-comparison-matrix.svg)
+<figure>
+  <picture>
+    <source srcset="assets/g1-exemplar-comparison-matrix-dark.svg" media="(prefers-color-scheme: dark)" />
+    <img src="assets/g1-exemplar-comparison-matrix.svg" alt="ตารางเปรียบเทียบ 6 เกม (Genshin, Honkai Star Rail, Arknights, FGO, Fire Emblem Heroes, Blue Archive) ต่อ 4 คุณสมบัติ: band rate คงที่, pool ขยับแทนการปรับ rate, duplicate จัดชั้นตามความหายาก, multi-pull ราคาต่อครั้งเท่ากันเป๊ะ (d=0) — เครื่องหมายถูกต่อช่องที่มีแหล่งอ้างอิงระบุ เส้นประต่อช่องที่ไม่มีข้อมูลระบุไว้" />
+  </picture>
+</figure>
 
 *รูป — สรุปภาพรวมของตารางด้านล่าง ตัวเลขและแหล่งอ้างอิงจริงอยู่ในรายการ prose ต่อจากนี้ ถ้ารูปกับ
 เนื้อหาขัดกัน ให้ยึดเนื้อหา*
