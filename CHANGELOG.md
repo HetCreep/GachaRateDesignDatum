@@ -18,6 +18,12 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [Unreleased]
+
+### Added
+
+- The exemplar comparison figure, in the exemplar section and in its copy on the explanation page, has a dark version, shown to a reader whose system asks for a dark colour scheme. The light figure stays the default; every number, label and mark is the same.
+
 ## [2.0.4] - 2026-12-22
 
 Narrow two claims to the figures the article prints
