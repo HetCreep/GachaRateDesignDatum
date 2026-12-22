@@ -263,11 +263,18 @@ async function main() {
   const hits = new Set();
   let acked = 0;
   const tooLargeHits = new Set(); // classified by the hit's own pattern where it is kept: the line's text carries a file name, which a stranger chooses
-  const keep = (h, where, acks) => { if (acks.has(h.fp)) acked++; else (h.pattern === scan.WIDE_TOO_LARGE ? tooLargeHits : hits).add(`${where} ${h.pattern} (fp ${h.fp})`); };
+  // a run cut at the spelled scan's re-read cap was not read past its stop: no acknowledgement clears it (the scanner's SPELL_INCOMPLETE)
+  const cutRuns = new Set();
+  const keep = (h, where, acks) => {
+    if (scan.SPELL_INCOMPLETE && h.pattern === scan.SPELL_INCOMPLETE) cutRuns.add(`${where} (read stopped at byte ${h.stop}${h.scope === 'run' ? ' of that run of added lines' : ''})`);
+    else if (acks.has(h.fp)) acked++;
+    else (h.pattern === scan.WIDE_TOO_LARGE ? tooLargeHits : hits).add(`${where} ${h.pattern} (fp ${h.fp})`);
+  };
   const headAcks = acksAt('HEAD');
 
   let scanned = 0;
   const spelledOf = (b, name) => (typeof scan.spelledHits === 'function' ? scan.spelledHits(b, name) : []); // a scanner copy from before the wide-spelling search has none
+  const containersOf = (b, name) => (typeof scan.keyContainerHits === 'function' ? scan.keyContainerHits(b, name) : []); // nor one from before the key-container rule
   const unreadable = [];
   const wanted = tracked.filter((e) => e.mode !== '160000'); // a gitlink is a submodule commit, not a file
   let blobs = null;
@@ -276,7 +283,8 @@ async function main() {
     for (const e of wanted) allBinaryNamed.set(e.sha, allBinaryNamed.get(e.sha) !== false && BINARY.test(e.name));
     const probe = new Set([...allBinaryNamed].filter(([, b]) => b).map(([id]) => id));
     const nameOf = new Map(wanted.map((e) => [e.sha, e.name]));
-    const prefixBinary = (b) => scan.looksBinary(b) && !scan.wideKinds(b).length;
+    // a key container's first bytes keep the blob for a whole read, where the scanner judges it (a scanner copy from before the container rule has no keyContainerAt)
+    const prefixBinary = (b) => scan.looksBinary(b) && !scan.wideKinds(b).length && !(typeof scan.keyContainerAt === 'function' && scan.keyContainerAt(b));
     try {
       const first = await readBlobs(wanted.map((e) => e.sha), probe, prefixBinary, nameOf, scan.spelledProbe);
       // A blob whose NUL totals read as wide text is read again, one at a time, and judged on its whole bytes. It is text by the gate's own rule, so the held-bytes
@@ -314,9 +322,9 @@ async function main() {
     // only a Buffer is bytes: anything else (a marker that leaked, an undefined) fails by name and is never counted as scanned or read as text
     if (!Buffer.isBuffer(bytes)) { fails.push(`${esc(e.name)} reached the scan as something other than its bytes (an internal error); it was NOT scanned`); return; }
     // a binary-looking name with NUL-bearing bytes is still text when the scanner's wide-text rule reads its first bytes as UTF-16 or UTF-32 (the bytes the stream probe judged)
-    // Such a blob reached here only because it holds a key in a wide spelling; only that search runs on it, never the text rules, so its noise draws no hit
+    // Such a blob reached here only because it holds a key in a wide spelling or opens like a key container; only those two searches run on it, never the text rules, so its noise draws no hit
     if (BINARY.test(e.name) && scan.looksBinary(bytes) && !scan.wideKinds(bytes).length) {
-      for (const h of spelledOf(bytes, e.name)) keep(h, `tree ${esc(e.name)}:${h.line}`, headAcks);
+      for (const h of [...containersOf(bytes, e.name), ...spelledOf(bytes, e.name)]) keep(h, `tree ${esc(e.name)}:${h.line}`, headAcks);
       return;
     }
     scanned++;
@@ -364,9 +372,10 @@ async function main() {
   if (badAck.length) fails.push(`${ACKS} line(s) ${badAck.join(', ')} (revision:line) are not a 16-hex fingerprint; refusing to guess what they acknowledge`);
   // a file too large to decode holds no match and no value: its own line says what an acknowledgement of it does
   const tooLarge = [...tooLargeHits];
-  const matches = [...hits];
-  if (tooLarge.length) fails.push(`${tooLarge.length} file(s) the scanner reads as UTF-16 or UTF-32 text are larger than ${scan.WIDE_DECODE_MAX_BYTES >> 20} MiB, so their wide text was NOT decoded or scanned. Check each for keys first: acknowledging its fingerprint in ${ACKS} lets those exact bytes pass without the wide-text scan: ${tooLarge.slice(0, 5).join('; ')}${tooLarge.length > 5 ? ' ...' : ''}`);
-  if (matches.length) fails.push(`${matches.length} secret-shaped match(es), values never printed. Remove each and rotate it if it was real, or acknowledge a known public value by fingerprint in ${ACKS}, committed where the gate reads it: for a "tree" hit in HEAD (the commit checked out), for a "pushed" hit in the tip of the ref you push: ${matches.slice(0, 5).join('; ')}${matches.length > 5 ? ' ...' : ''}`);
+  const matches = [...hits]; // every one is named: a hit left out of the line is a hit the pusher never sees (a sixth was, before)
+  if (tooLarge.length) fails.push(`${tooLarge.length} file(s) the scanner reads as UTF-16 or UTF-32 text are larger than ${scan.WIDE_DECODE_MAX_BYTES >> 20} MiB, so their wide text was NOT decoded or scanned. Check each for keys first: acknowledging its fingerprint in ${ACKS} lets those exact bytes pass without the wide-text scan: ${tooLarge.join('; ')}`);
+  if (cutRuns.size) fails.push(`${cutRuns.size} spelled run(s) go on past the scanner's re-read cap (${(scan.SPELL_REREAD_MAX || 0) >> 20} MiB), so the bytes past each stop were NOT read; an acknowledgement does not clear this. Remove the file or split the run: ${[...cutRuns].join('; ')}`);
+  if (matches.length) fails.push(`${matches.length} secret-shaped match(es), values never printed. Remove each and rotate it if it was real, or acknowledge a known public value by fingerprint in ${ACKS}, committed where the gate reads it: for a "tree" hit in HEAD (the commit checked out), for a "pushed" hit in the tip of the ref you push: ${matches.join('; ')}`);
   if (fails.length) {
     for (const f of fails) console.log(`FAIL SECRETS: ${f}`);
     process.exitCode = 1;
