@@ -192,8 +192,11 @@ const times = (x) => ` ${Number.isInteger(x) ? x : x.toFixed(1)} เท่า`; 
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
 const lineDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ ฿');
 const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
-// The comparison set's three lines carry its name, so they are never read as the claim lines above.
+// The comparison set's lines carry its name, so they are never read as the claim lines above.
 const lineCmpMeanMedian = (line) => /^ชุดเทียบ.*ค่าเฉลี่ย \d/.test(line);
+const lineCmpPoints = (line) => line.startsWith('เก้าจุดของชุดเทียบ');
+const range = (s) => ` ${s.min.toFixed(2)}-${s.max.toFixed(2)}%`;
+const thaiList = (xs) => ` ${xs.slice(0, -1).join(', ')} และ ${xs[xs.length - 1]}`; // "a, b and c", as the note prints it
 const lineCmpDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ (ชุดเทียบ) ฿');
 const lineCmpPrice = (line) => line.startsWith('ราคาต่อ pull (ชุดเทียบ) =');
 
@@ -216,11 +219,14 @@ export function printed() {
     { id: 'section 7 pulls before the forced draw', value: ` ${d.pullsBeforeForcedDraw} pull`, how: `P - 1 at P = ${d.P}`, site: lineNoPityMember, pages: DEPARTURE_PAGES },
     { id: 'section 5 mean', value: ` ${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 median', value: ` ${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 range', value: range(p), how: 'least and greatest of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 daily wage', value: `฿${p.dailyWage.toFixed(2)}`, how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.paidDays}`, site: lineDailyWage, pages: PRICE_PAGES },
     { id: 'section 5 price per pull', value: `฿${p.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
     { id: 'section 5 old points that reproduce', value: `${c.reproduced} of ${c.rows.length}`, how: `at the wages the source used, within ${COMPARISON_SETUP.tolerance}; not reproduced: ${c.rows.filter((r) => !r.reproduces).map((r) => `${r.label} ${r.old.toFixed(2)} against ${r.then.toFixed(2)}`).join(', ')}`, site: null, pages: [] },
     { id: 'section 5 comparison mean', value: ` ${c.mean.toFixed(2)}%`, how: `mean of ${c.rows.map((r) => r.now.toFixed(2)).join(' ')}`, site: lineCmpMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 comparison median', value: ` ${c.median.toFixed(2)}%`, how: 'median of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison range', value: range(c), how: 'least and greatest of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison points', value: thaiList(c.rows.map((r) => r.now.toFixed(2))), how: 'the nine, in the order of the listed points', site: lineCmpPoints, pages: PRICE_PAGES },
     { id: 'section 5 comparison daily wage', value: `฿${c.dailyWage.toFixed(2)}`, how: `${COMPARISON_SETUP.monthlyWageBahtNow.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${COMPARISON_SETUP.paidDays}`, site: lineCmpDailyWage, pages: PRICE_PAGES },
     { id: 'section 5 comparison price per pull', value: `฿${c.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: lineCmpPrice, pages: PRICE_PAGES },
   ];

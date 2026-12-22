@@ -102,7 +102,6 @@ export function chain(setup = PITY_SETUP) {
     reachLegendary: num(reachL),
     reachEpic: num(reachEpic),
     reachEpicIfOnlyEpicReset: num(closed),
-    forcedEpicPerPull: num(div(forcedEpic, len)),
     base: Object.fromEntries(BANDS.map((r) => [r, num(B[r])])),
     delivered: Object.fromEntries(BANDS.map((r) => [r, num(D[r])])),
     deliveredSumsToOne: sum[0] === sum[1],
