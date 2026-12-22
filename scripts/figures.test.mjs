@@ -97,7 +97,7 @@ test('a page that lost its claim line fails by name, never passes as nothing to 
 test('--check exits 0 and prints a PASS summary against the shipped document', () => {
   const r = run('--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /figures: PASS \(14 figures at 28 claim lines\)/);
+  assert.match(r.stdout, /figures: PASS \(17 figures at 34 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -109,7 +109,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = spawnSync(process.execPath, [path.join(link, 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /figures: PASS \(14 figures at 28 claim lines\)/);
+    assert.match(r.stdout, /figures: PASS \(17 figures at 34 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -125,7 +125,7 @@ test('I2 refuses a setup that does not have exactly three bands', () => {
 test('missingRows names a page that cannot be read, for every figure it carries', () => {
   const read = (rel) => { if (rel === 'docs/guides/pricing-and-example.md') throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return readDoc(rel); };
   const gone = missingRows(printed(), read);
-  assert.equal(gone.length, 8); // section 5's four figures and the comparison set's four
+  assert.equal(gone.length, 11); // section 5's five figures and the comparison set's six
   assert.ok(gone.every((g) => g.file === 'docs/guides/pricing-and-example.md' && g.why === 'cannot be read (ENOENT)'));
 });
 
@@ -239,7 +239,7 @@ test('section 5 comparison set: a point whose country has no wage is refused by 
 
 test('every checked value carries the character before it, so a figure that gains a leading digit fails its check', () => {
   const rows = printed().filter((r) => r.pages.length);
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 17);
   for (const r of rows) {
     assert.match(r.value, /^[ ฿]/, `${r.id} has no left boundary: ${JSON.stringify(r.value)}`);
     const grown = r.value[0] + '1' + r.value.slice(1); // " 8 เท่า" becomes " 18 เท่า", "฿8.30" becomes "฿18.30"
@@ -252,6 +252,13 @@ test('the comparison set\'s lines are not read as section 5\'s own claim lines, 
   const ids = (from, to) => missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
   assert.deepEqual([...new Set(ids('= ฿728.88/วัน', '= ฿728.89/วัน'))], ['section 5 comparison daily wage']);
   assert.deepEqual([...new Set(ids('= ฿721.84/วัน', '= ฿721.85/วัน'))], ['section 5 daily wage']);
+});
+
+test('a range end or one of the nine comparison points that changes on its page fails the check, by name', () => {
+  const ids = (from, to) => [...new Set(missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id))];
+  assert.deepEqual(ids('ช่วง 0.94-4.20%', 'ช่วง 0.94-4.21%'), ['section 5 range']);
+  assert.deepEqual(ids('ช่วง 0.96-4.03%', 'ช่วง 0.95-4.03%'), ['section 5 comparison range']);
+  assert.deepEqual(ids('1.54, 3.23 และ 4.03', '1.54, 3.32 และ 4.03'), ['section 5 comparison points']);
 });
 
 test('a figure that is printed and not checked names no page and is left out of the count', () => {
