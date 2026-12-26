@@ -24,6 +24,10 @@ which surface an entry applies to would state something false of the other surfa
 
 - The exemplar comparison figure, in the exemplar section and in its copy on the explanation page, has a dark version, shown to a reader whose system asks for a dark colour scheme. The light figure stays the default; every number, label and mark is the same.
 
+### Changed
+
+- The secret scanner, its gate, their tests and the git hooks are copied again from the article template. The tests now stand in eight files, and the CodeRabbit configuration names all of them.
+
 ## [2.0.4] - 2026-12-22
 
 Narrow two claims to the figures the article prints
