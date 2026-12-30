@@ -270,20 +270,13 @@ test('a figure that is printed and not checked names no page and is left out of 
 test('every checked value ends at its last digit, so a figure that gains a digit or a decimal fails its check', () => {
   for (const r of printed().filter((x) => x.pages.length)) {
     for (const tail of ['0', '.5', ',5']) {
-      const end = r.value.search(/\d(?=\D*$)/) + 1; // the place after the value's last digit
-      const grown = r.value.slice(0, end) + tail + r.value.slice(end); // " 103,520" becomes " 103,5200"
-      const read = (page) => readDoc(page).split(/\r?\n/).map((l) => (r.site(l) ? l.replace(r.value, grown) : l)).join('\n');
+      const text = r.mark ?? r.value;
+      const end = text.search(/\d(?=\D*$)/) + 1; // the place after its last digit
+      const grown = text.slice(0, end) + tail + text.slice(end); // " 103,520" becomes " 103,5200"
+      const read = (page) => readDoc(page).split(/\r?\n/).map((l) => (r.site(l) ? l.replace(text, grown) : l)).join('\n');
       assert.ok(missingAt(read).some((m) => m.id === r.id), `${r.id}: ${JSON.stringify(grown)} was read as the figure`);
     }
   }
-});
-
-test('two figures that stand on one claim line and change places fail the check', () => {
-  const swap = (a, b) => (page) => readDoc(page).split(/\r?\n/).map((l) => (l.includes(a) && l.includes(b) ? l.replace(a, '\u0001').replace(b, a).replace('\u0001', b) : l)).join('\n');
-  const ids = (a, b) => [...new Set(missingAt(swap(a, b)).map((m) => m.id))];
-  assert.deepEqual(ids('74.3%', '89.4%'), ['I2 pool 20', 'I2 pool 50']);
-  assert.ok(ids('1.72%', '1.15%').includes('section 5 median'));
-  assert.ok(ids('1.75%', '1.29%').includes('section 5 comparison median'));
 });
 
 test('--check exits 1 and names the figure when a page of a real tree prints another number', () => {
@@ -302,4 +295,30 @@ test('--check exits 1 and names the figure when a page of a real tree prints ano
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
   }
+});
+
+test('a checked figure that changes places with any other number on its claim line turns the check red', () => {
+  const number = /\d[\d,]*(?:\.\d+)?/g;
+  let asked = 0;
+  for (const r of printed().filter((x) => x.pages.length)) {
+    for (const page of r.pages) {
+      const lines = readDoc(page).split(/\r?\n/);
+      lines.forEach((line, i) => {
+        if (!r.site(line)) return;
+        const text = r.mark ?? r.value;
+        const at = line.indexOf(text) + text.lastIndexOf(r.value.match(number).at(-1)); // the figure itself, inside its mark
+        const all = [...line.matchAll(number)];
+        const own = all.find((m) => m.index <= at && at < m.index + m[0].length);
+        for (const other of all) {
+          if (other[0] === own[0]) continue;
+          const [a, b] = own.index < other.index ? [own, other] : [other, own];
+          const swapped = line.slice(0, a.index) + b[0] + line.slice(a.index + a[0].length, b.index) + a[0] + line.slice(b.index + b[0].length);
+          const read = (p) => (p === page ? lines.with(i, swapped).join('\n') : readDoc(p));
+          assert.ok(missingAt(read).some((m) => m.file === page), `${r.id}: ${own[0]} and ${other[0]} changed places unseen on ${page}`);
+          asked++;
+        }
+      });
+    }
+  }
+  assert.ok(asked > 40, String(asked));
 });

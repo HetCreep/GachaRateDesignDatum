@@ -163,14 +163,14 @@ export function printed(setup = PITY_SETUP, c = chain(setup)) {
     { id: 'legendary cycle length', value: `E[cycle] = ${c.cycle.toFixed(2)} pull`, how: 'the mean number of pulls between two legendary drops, exact', site: rowPityLegendary },
     { id: 'setup P[epic]', value: `= ${setup.pityEpic} `, how: 'the threshold the chain was walked with', site: rowPityEpic },
     { id: 'epic floor reach', value: `reach = ${pct(c.reachEpic, 2)}%`, how: 'forced-epic pulls per epic-level cycle, exact', site: rowPityEpic },
-    { id: 'epic floor reach as printed before v1.2.0', value: `เป็น ${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, how: `(1 - B[epic])^${setup.pityEpic - 1}: as if only an epic drop reset the epic counter`, site: lineOldReach },
+    { id: 'epic floor reach as printed before v1.2.0', value: `${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, mark: `เป็น ${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, how: `(1 - B[epic])^${setup.pityEpic - 1}: as if only an epic drop reset the epic counter`, site: lineOldReach },
   ];
   rows.push({ id: 'epic floor reach, repeated in the sentence under the table', value: ` ${pct(c.reachEpic, 2)}% `, how: 'the same exact reach', site: lineOldReach });
-  rows.push({ id: 'setup base epic, repeated in the sentence under the table', value: `จาก ${pct(c.base.epic, 4)}% `, how: 'the same base rate', site: lineEpicLift });
-  rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: `เป็น ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
+  rows.push({ id: 'setup base epic, repeated in the sentence under the table', value: ` ${pct(c.base.epic, 4)}% `, mark: `จาก ${pct(c.base.epic, 4)}% `, how: 'the same base rate', site: lineEpicLift });
+  rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: ` ${pct(c.delivered.epic, 4)}% `, mark: `เป็น ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
   for (const band of BANDS) {
-    rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
-    rows.push({ id: `delivered ${band}`, value: `%${pct(c.delivered[band], 4).padStart(11)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
+    rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, mark: `${band} ${' '.repeat(9 - band.length)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
+    rows.push({ id: `delivered ${band}`, value: ` ${pct(c.delivered[band], 4)} %`, mark: `%${pct(c.delivered[band], 4).padStart(11)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
   }
   return rows.map((r) => ({ ...r, pages: PAGES }));
 }

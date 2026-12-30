@@ -187,8 +187,8 @@ const DEPARTURE_PAGES = [DOC, 'docs/explanation/departure.md'];
 const lineNoPityMember = (line) => line.includes('pool ที่ไม่มีสมาชิกที่ pity rarity');
 // Every value carries the character that stands before it on its claim line (a space, or the baht sign), so a figure
 // that gains a leading digit ("18 เท่า" for "8 เท่า", "฿18.30" for "฿8.30") is not read as the figure
-// (scripts/pity-example.mjs writes its values the same way). Where one claim line prints two figures of one kind, the
-// value also carries the words that say which one it is, so two figures that change places are not read as right.
+// (scripts/pity-example.mjs writes its values the same way). Where another number on the claim line could stand in
+// a figure's place, the row also has a `mark`: the figure with the words around it. The check then reads the mark; the value is what is printed here.
 const times = (x) => ` ${Number.isInteger(x) ? x : x.toFixed(1)} เท่า`; // "times", as the table prints it
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
 const lineDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ ฿');
@@ -212,24 +212,24 @@ export function printed() {
   const c = comparison();
   const check = `|SUM - 1| <= ${Number(I2_SETUP.toleranceUnits) / Number(I2_SETUP.unit)}`; // 1e-7, from the setup
   return [
-    { id: 'I2 pool 20', value: ` pool 20 ตัวพัง ${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
-    { id: 'I2 pool 50', value: ` pool 50 ตัวพัง ${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 20', value: ` ${a.percent.toFixed(1)}%`, mark: ` pool 20 ตัวพัง ${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 50', value: ` ${b.percent.toFixed(1)}%`, mark: ` pool 50 ตัวพัง ${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
     { id: 'I9 pulls per pity fire', value: ` ${Math.round(n.pullsPerPityFire).toLocaleString('en-US')}`, how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
     { id: 'I10 rate jump', value: times(j.times), how: `${j.beforePercent.toFixed(3)}% to ${j.afterPercent.toFixed(3)}%, the two rates the source project recorded`, site: rowI10, pages: RULES_PAGES },
     { id: 'I13 shorter game', value: times(g.shorterBy), how: `slowest character ${Math.max(...g.flat).toFixed(1)} pulls at shards ${I13_SETUP.flatShards.join('/')}, ${Math.max(...g.keyed).toFixed(1)} at ${I13_SETUP.keyedShards.join('/')} (keyed order ${g.keyed.map((x) => x.toFixed(1)).join(' / ')})`, site: rowI13, pages: RULES_PAGES },
     { id: 'section 7 pulls before the forced draw', value: ` ${d.pullsBeforeForcedDraw} pull`, how: `P - 1 at P = ${d.P}`, site: lineNoPityMember, pages: DEPARTURE_PAGES },
     { id: 'section 5 mean', value: ` ${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 median', value: ` มัธยฐาน ${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 median', value: ` ${p.median.toFixed(2)}%`, mark: ` มัธยฐาน ${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 range', value: range(p), how: 'least and greatest of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 daily wage', value: `฿${p.dailyWage.toFixed(2)}`, how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.paidDays}`, site: lineDailyWage, pages: PRICE_PAGES },
-    { id: 'section 5 price per pull', value: `฿${p.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
+    { id: 'section 5 daily wage', value: `฿${p.dailyWage.toFixed(2)}`, mark: ` = ฿${p.dailyWage.toFixed(2)}/วัน`, how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.paidDays}`, site: lineDailyWage, pages: PRICE_PAGES },
+    { id: 'section 5 price per pull', value: `฿${p.pricePerPull.toFixed(2)}`, mark: ` ${p.median.toFixed(2)}% × ฿${p.dailyWage.toFixed(2)} = ฿${p.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
     { id: 'section 5 old points that reproduce', value: `${c.reproduced} of ${c.rows.length}`, how: `at the wages the source used, within ${COMPARISON_SETUP.tolerance}; not reproduced: ${c.rows.filter((r) => !r.reproduces).map((r) => `${r.label} ${r.old.toFixed(2)} against ${r.then.toFixed(2)}`).join(', ')}`, site: null, pages: [] },
-    { id: 'section 5 comparison mean', value: ` ค่าเฉลี่ย ${c.mean.toFixed(2)}%`, how: `mean of ${c.rows.map((r) => r.now.toFixed(2)).join(' ')}`, site: lineCmpMeanMedian, pages: PRICE_PAGES },
-    { id: 'section 5 comparison median', value: ` มัธยฐาน ${c.median.toFixed(2)}%`, how: 'median of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison mean', value: ` ${c.mean.toFixed(2)}%`, mark: ` ค่าเฉลี่ย ${c.mean.toFixed(2)}%`, how: `mean of ${c.rows.map((r) => r.now.toFixed(2)).join(' ')}`, site: lineCmpMeanMedian, pages: PRICE_PAGES },
+    { id: 'section 5 comparison median', value: ` ${c.median.toFixed(2)}%`, mark: ` มัธยฐาน ${c.median.toFixed(2)}%`, how: 'median of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 comparison range', value: range(c), how: 'least and greatest of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 comparison points', value: thaiList(c.rows.map((r) => r.now.toFixed(2))), how: 'the nine, in the order of the listed points', site: lineCmpPoints, pages: PRICE_PAGES },
-    { id: 'section 5 comparison daily wage', value: `฿${c.dailyWage.toFixed(2)}`, how: `${COMPARISON_SETUP.monthlyWageBahtNow.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${COMPARISON_SETUP.paidDays}`, site: lineCmpDailyWage, pages: PRICE_PAGES },
-    { id: 'section 5 comparison price per pull', value: `฿${c.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: lineCmpPrice, pages: PRICE_PAGES },
+    { id: 'section 5 comparison daily wage', value: `฿${c.dailyWage.toFixed(2)}`, mark: ` = ฿${c.dailyWage.toFixed(2)}/วัน`, how: `${COMPARISON_SETUP.monthlyWageBahtNow.toLocaleString('en-US', { minimumFractionDigits: 2 })} / ${COMPARISON_SETUP.paidDays}`, site: lineCmpDailyWage, pages: PRICE_PAGES },
+    { id: 'section 5 comparison price per pull', value: `฿${c.pricePerPull.toFixed(2)}`, mark: ` ${c.median.toFixed(2)}% × ฿${c.dailyWage.toFixed(2)} = ฿${c.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: lineCmpPrice, pages: PRICE_PAGES },
   ];
 }
 
@@ -242,7 +242,7 @@ const printsWhole = (line, value) => {
 };
 
 // Every figure of `rows` whose claim line is missing from a page, or does not print the figure. A row is
-// { id, value, site(line), pages }. `read(relativePath)` returns the page's text and may throw; a page that cannot be
+// { id, value, mark?, site(line), pages }; the line must print the mark where the row has one, the value otherwise. `read(relativePath)` returns the page's text and may throw; a page that cannot be
 // read fails every figure it carries, by name. scripts/pity-example.mjs checks its own rows through this function.
 export function missingRows(rows, read) {
   const texts = new Map();
@@ -263,7 +263,7 @@ export function missingRows(rows, read) {
       if (typeof lines === 'string') { out.push({ id: r.id, file: page, why: `cannot be read (${lines})` }); continue; }
       const claim = lines.filter(r.site);
       if (!claim.length) out.push({ id: r.id, file: page, why: 'claim line not found' });
-      else if (!claim.every((l) => printsWhole(l, r.value))) out.push({ id: r.id, file: page, why: `the claim line does not print ${r.value}` });
+      else if (!claim.every((l) => printsWhole(l, r.mark ?? r.value))) out.push({ id: r.id, file: page, why: `the claim line does not print ${r.mark ?? r.value}` });
     }
   }
   return out;
