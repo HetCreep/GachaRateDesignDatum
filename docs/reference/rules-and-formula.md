@@ -34,7 +34,7 @@ B[type][r]    band rate ต่อ banner TYPE
 u             featured share ของแบนด์ตัวเอง, 0 <= u < 1
 w[i]          weight ต่อ entry, integer >= 1, default 1
 K, d, c       multi size (integer >= 2), discount (0 <= d < 1), ราคาต่อครั้ง (c > 0)
-P[r]          pity threshold, integer >= 1 (นับเป็น pull เต็มจำนวน); infinity = แบนด์นั้นไม่มี pity
+P[r]          pity threshold, integer >= 1 (นับเป็น pull เต็มจำนวน) · infinity = แบนด์นั้นไม่มี pity
 tau_min, tau_max   ช่วง reach fraction ที่ยอมรับได้
 S[r]          shard ต่อ duplicate ของ rarity r
 L[r][k]       shard ที่ต้องใช้ถึงดาว k
@@ -130,7 +130,7 @@ pulls_to_terminal(i) = SUM(L[rarity(i)][k]) / (S[rarity(i)] * D_char(i))
 | **I5b** | `SUM(D[r]) == 1` และหน้าจอต้องแสดง delivered ไม่ใช่แค่ base | `P=1` ส่งแบนด์บน 100% ขณะประกาศ 5% |
 | **I5c** | % ต่อตัวที่แสดง == `round(100*D_char(i), rho)` ทุกตัว | เรต featured ไม่มี assertion → pool โต 20 เท่าโดยเงียบสนิท |
 | **I6** | `publishable(banner) <=> invariant ทุกข้อผ่าน AND ทุกตัวผ่าน asset gate` | banner ที่ disclosure ผิดยัง publish ได้ |
-| **I7** | `w[i] >= 1` (integer) | `w = 0` ตัวเดียว → เรตของตัวนั้นเป็น 0 (ถ้าไม่ได้ featured และไม่ใช่ absorber) ซึ่งผิด I11 ด้วย; `W_r = 0` (เช่น `w = 0` ทั้งแบนด์) → division by zero; `w < 0` → เรตอาจติดลบ |
+| **I7** | `w[i] >= 1` (integer) | `w = 0` ตัวเดียว → เรตของตัวนั้นเป็น 0 (ถ้าไม่ได้ featured และไม่ใช่ absorber) ซึ่งผิด I11 ด้วย · `W_r = 0` (เช่น `w = 0` ทั้งแบนด์) → division by zero · `w < 0` → เรตอาจติดลบ |
 | **I8** | แถวที่ผู้เล่น (role `anon`) เห็น == แถวที่ sampler อ่าน | test รันเป็น superuser → พิสูจน์ odds ของ row set ที่ผู้เล่นอ่านไม่ได้ |
 | **I9** | `tau_min <= (1-q)^(P[top]-1) <= tau_max` | `B[top]=0.30` → pity ยิงทุก 103,520 pull โดย invariant อื่นเขียวหมด |
 | **I10** | `u > 0 => F_r >= 1` (ไม่มี fallback `u = 0`) | ถอด featured ออกเพราะ asset ไม่พร้อม → เรตตัวที่เหลือกระโดด 8 เท่า และยัง publish |
