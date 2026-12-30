@@ -27,6 +27,7 @@ test('the legendary level: a cycle of 29.25 pulls, and 3.61% of cycles reach the
 
 test('the epic floor: 30.72% of epic-level cycles reach the forced pull, inside the 0.30 to 0.60 band of I18', () => {
   assert.equal(pct(C.reachEpic, 2), '30.72');
+  assert.equal(pct(C.epicWithoutFloor, 4), '8.8557'); // where the floor starts from, not the base 8.8666
   assert.ok(C.reachEpic >= 0.3 && C.reachEpic <= 0.6);
 });
 
@@ -47,11 +48,12 @@ test('the delivered rates sum to 1 exactly, and the legendary rate is one drop p
   assert.ok(Math.abs(C.delivered.legendary * C.cycle - 1) < 1e-12);
 });
 
-test('with the epic floor out of reach, the cycle is the closed form (1 - (1 - q)^P) / q and epic stays at its base rate', () => {
+test('with the epic floor out of reach, the cycle is the closed form (1 - (1 - q)^P) / q and epic drops at its base rate on every pull but a forced legendary', () => {
   const r = chain({ ...PITY_SETUP, pityLegendary: 20, pityEpic: 25 });
   const q = 0.033;
   assert.ok(Math.abs(r.cycle - (1 - (1 - q) ** 20) / q) < 1e-9, String(r.cycle));
   assert.equal(r.reachEpic, 0);
+  assert.ok(Math.abs(r.delivered.epic - r.epicWithoutFloor) < 1e-9, 'the closed form without a floor is the walk with the floor out of reach');
   // every pull but a forced legendary is free, so epic drops at B[epic] on those
   assert.ok(Math.abs(r.delivered.epic - 0.0886663 * (1 - r.reachLegendary / r.cycle)) < 1e-9, String(r.delivered.epic));
 });
@@ -62,9 +64,11 @@ test('a legendary threshold of 1 forces every pull: a cycle of one pull and noth
   assert.deepEqual(r.delivered, { legendary: 1, epic: 0, rare: 0, common: 0 });
 });
 
-test('a setup whose base rates do not sum to the unit, or whose threshold is not a positive integer, is refused', () => {
+test('a setup whose base rates do not sum to the unit, whose legendary rate is 1, or whose threshold is not a positive integer, is refused', () => {
   assert.throws(() => chain({ ...PITY_SETUP, base: { ...PITY_SETUP.base, common: 6401001n } }), RangeError);
   assert.throws(() => chain({ ...PITY_SETUP, base: { legendary: 330000n, epic: 886663n, rare: 2382337n } }), RangeError);
+  // the message, not the type: BigInt's own division by zero is a RangeError too
+  assert.throws(() => chain({ ...PITY_SETUP, base: { legendary: 10000000n, epic: 0n, rare: 0n, common: 0n } }), /must be below 1/);
   assert.throws(() => chain({ ...PITY_SETUP, pityEpic: 0 }), RangeError);
   assert.throws(() => chain({ ...PITY_SETUP, pityLegendary: 2.5 }), RangeError);
   assert.throws(() => simulate({ pulls: 0, seed: 1 }), RangeError);

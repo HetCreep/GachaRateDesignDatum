@@ -11,9 +11,9 @@
 //        node scripts/pity-example.mjs --help
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
-// What it covers: section 6's pity block, its base-and-delivered table and the sentence under the table that repeats
-// three of those figures. What it does NOT cover: how the four base rates and the two thresholds were chosen (section 6
-// says how), the price lines and the duplicate tables of section 6.
+// What it covers: section 6's pity block, its base-and-delivered table and the sentence under the table, which repeats
+// two of those figures and adds what epic delivers without its floor. What it does NOT cover: how the four base rates and
+// the two thresholds were chosen (section 6 says how), the price lines and the duplicate tables of section 6.
 // The figures of sections 3 and 5 are scripts/figures.mjs's.
 //
 // The rules the chain implements (the document's sections 1 and 2):
@@ -56,6 +56,7 @@ function checked(setup) {
   const { unit, base, pityLegendary, pityEpic } = setup;
   if (BANDS.some((r) => typeof base[r] !== 'bigint' || base[r] < 0n)) throw new RangeError('base must hold a non-negative BigInt for legendary, epic, rare and common');
   if (BANDS.reduce((s, r) => s + base[r], 0n) !== unit) throw new RangeError('the four base rates must sum to the unit exactly');
+  if (base.legendary >= unit) throw new RangeError('the legendary base rate must be below 1 (I4)');
   for (const p of [pityLegendary, pityEpic]) if (!Number.isInteger(p) || p < 1) throw new RangeError('a pity threshold must be an integer of at least 1');
   return Object.fromEntries(BANDS.map((r) => [r, R(base[r], unit)]));
 }
@@ -102,6 +103,8 @@ export function chain(setup = PITY_SETUP) {
     reachLegendary: num(reachL),
     reachEpic: num(reachEpic),
     reachEpicIfOnlyEpicReset: num(closed),
+    // What epic delivers with the legendary pity alone: section 2's form for a design with no lower level.
+    epicWithoutFloor: num(div(mul(B.epic, sub(ONE, D.legendary)), sub(ONE, q))),
     base: Object.fromEntries(BANDS.map((r) => [r, num(B[r])])),
     delivered: Object.fromEntries(BANDS.map((r) => [r, num(D[r])])),
     deliveredSumsToOne: sum[0] === sum[1],
@@ -152,7 +155,7 @@ const rowPityLegendary = (line) => line.startsWith('P[legendary]');
 const rowPityEpic = (line) => line.startsWith('P[epic]');
 const rowDelivered = (band) => (line) => line.startsWith(band) && /^[a-z]+\s+\d+\.\d+ %\s+\d+\.\d+ %/.test(line);
 const lineOldReach = (line) => line.includes('v1.2.0') && line.includes('reach');
-// The sentence under the table repeats the epic base and delivered rate (its first line) and the epic reach (the line that also holds the older figure).
+// The sentence under the table prints what epic delivers without its floor and with it (its first line) and the epic reach (the line that also holds the older figure).
 const lineEpicLift = (line) => line.startsWith('floor pity ของ epic');
 const pct = (x, digits) => (x * 100).toFixed(digits);
 
@@ -166,7 +169,7 @@ export function printed(setup = PITY_SETUP, c = chain(setup)) {
     { id: 'epic floor reach as printed before v1.2.0', value: `${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, mark: `เป็น ${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, how: `(1 - B[epic])^${setup.pityEpic - 1}: as if only an epic drop reset the epic counter`, site: lineOldReach },
   ];
   rows.push({ id: 'epic floor reach, repeated in the sentence under the table', value: ` ${pct(c.reachEpic, 2)}% `, how: 'the same exact reach', site: lineOldReach });
-  rows.push({ id: 'setup base epic, repeated in the sentence under the table', value: ` ${pct(c.base.epic, 4)}% `, mark: `จาก ${pct(c.base.epic, 4)}% `, how: 'the same base rate', site: lineEpicLift });
+  rows.push({ id: 'delivered epic without its floor, in the sentence under the table', value: ` ${pct(c.epicWithoutFloor, 4)}% `, mark: `จาก ${pct(c.epicWithoutFloor, 4)}% `, how: 'the legendary pity alone, exact', site: lineEpicLift });
   rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: ` ${pct(c.delivered.epic, 4)}% `, mark: `เป็น ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
   for (const band of BANDS) {
     rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, mark: `${band} ${' '.repeat(9 - band.length)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
