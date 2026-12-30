@@ -169,3 +169,57 @@ test('--help prints usage to stdout and exits 0', () => {
   assert.equal(r.status, 0);
   assert.match(r.stdout, /usage: node scripts\/pity-example\.mjs/);
 });
+
+test('--check exits 1 and names the figure when a page of a real tree prints another number', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pity-red-'));
+  const pages = [...new Set(ROWS.flatMap((r) => r.pages))];
+  try {
+    for (const rel of ['scripts/figures.mjs', 'scripts/pity-example.mjs', ...pages]) {
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, rel), rel.endsWith('.md') ? readDoc(rel).replace('13.3910 %', '13.3900 %') : readDoc(rel));
+    }
+    const r = run(path.join(tmp, 'scripts', 'pity-example.mjs'), '--check');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /FAIL delivered epic in docs\/guides\/pricing-and-example\.md/);
+    assert.match(r.stdout, /pity-example: 2 FAIL of 34 claim lines/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
+  }
+});
+
+test('the z score is the distance in binomial standard errors: 0.75 against 0.5 over 16 pulls is 2', () => {
+  assert.equal(zScore(0.75, 0.5, 16), 2);
+});
+
+test('a checked figure that changes places with any other number on its claim line turns the check red', () => {
+  const number = /\d[\d,]*(?:\.\d+)?/g;
+  let asked = 0;
+  for (const r of ROWS) {
+    for (const page of r.pages) {
+      const lines = readDoc(page).split(/\r?\n/);
+      lines.forEach((line, i) => {
+        if (!r.site(line)) return;
+        const text = r.mark ?? r.value;
+        const at = line.indexOf(text) + text.lastIndexOf(r.value.match(number).at(-1)); // the figure itself, inside its mark
+        const all = [...line.matchAll(number)];
+        const own = all.find((m) => m.index <= at && at < m.index + m[0].length);
+        for (const other of all) {
+          if (other[0] === own[0]) continue;
+          const [a, b] = own.index < other.index ? [own, other] : [other, own];
+          const swapped = line.slice(0, a.index) + b[0] + line.slice(a.index + a[0].length, b.index) + a[0] + line.slice(b.index + b[0].length);
+          const read = (p) => (p === page ? lines.with(i, swapped).join('\n') : readDoc(p));
+          assert.ok(missingRows(ROWS, read).some((m) => m.file === page), `${r.id}: ${own[0]} and ${other[0]} changed places unseen on ${page}`);
+          asked++;
+        }
+      });
+    }
+  }
+  assert.ok(asked > 40, String(asked));
+});
+
+test('the command prints each figure once, without the words the check reads around it', () => {
+  const r = run(ENTRY);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^delivered epic: 13\.3910 %  \(/m);
+  assert.match(r.stdout, /^setup base epic: 8\.8666 %  \(/m);
+});
