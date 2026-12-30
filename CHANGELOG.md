@@ -18,7 +18,32 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
-## [Unreleased]
+## [3.0.0] - 2026-12-30
+
+Set input bounds, round every shown rate, define how I13 counts
+
+This version is MAJOR because a design that conformed to 2.0.4 may not conform to it (`GOVERNANCE.md`, How a version is sized). No BASE value of section 6 moves. If your design followed 2.0.4, check these six things:
+
+1. **Bounds (section 2).** `K` is an integer of at least 2, `0 <= d < 1`, `c > 0`, and `P[r]` is an integer of at least 1, or infinity for a band with no pity. 2.0.4 gave no bound for `K`, `d` or `c`, and said of `P[r]` only that it counts whole pulls and that infinity means no pity. Check your own values against these.
+2. **Shown rates (section 4, I5c).** Each shown per-character figure is `round(100*D_char(i), rho)`: rounded, not cut. If your table cuts its figures, or adjusts one so that the column adds up to 100%, change it. The rates drawn from still sum to exactly 1 (I2); the shown figures may not sum to 100%. You must still declare beside the table how the figures are rounded.
+3. **Multi price (section 4, I17).** Compare your multi price with `ceil(K * c * (1 - d))` at the `d` you declare. A price that differs from it, dearer or cheaper, does not match what you declared. The formula itself is not new.
+4. **Order of the grind (section 2, I13).** I13 compares the estimate `pulls_to_terminal`, counted after the first copy, and not the whole number of duplicates, which section 2 now prints beside it. The two may not give the same order, and 2.0.4 did not say which one counts. If you checked your design by counting duplicates, check it again. The estimate has no value where `D_char(i)` is 0, because the formula divides by it.
+5. **The declaration about the rounding rest (section 7).** It is now two ceilings. The member that takes a band's rounding rest differs from its own ideal by at most `(N_r-1)/2` ULP, and from a member with the same ideal by at most `N_r/2` ULP. If you copied the declaration of 2.0.4, write it again.
+6. **Your own tests (section 9).** The first check now moves rate between two bands, so that the sum stays 1, and asks only for the figures that depend on the moved values. The check with a pity of 1 now sets it on the top band and expects two things: the build stops at I9 when `tau_max < 1`, and the computed delivered rate of that band is 100% (I5b). If a test of yours follows the older text, change it.
+
+What a reader of 2.0.4 could have relied on:
+
+| Section | 2.0.4 said | 3.0.0 says | Does the conclusion stand? |
+| --- | --- | --- | --- |
+| 4 | Every line of the rules comes from measured behaviour, not from opinion. | The rules rest on measured behaviour, though not every one. | No. Some rules depart from the games on purpose, and section 7 names where. |
+| 4 | Cut or force the sum to 100%: choose either way, and declare which. | This document's rules take only one way: the drawn rates sum to exactly 1, and each shown figure is rounded. | No. The choice is gone; the duty to declare stays. |
+| 4 | A multi price that is not exactly `K × c` hides an undeclared discount. | A multi price that is not `ceil(K × c × (1 − d))` at the declared `d` does not match what was declared. | At `d = 0` with a whole-number `K × c`, the price asked for is the same. Where a discount is declared, or where `K × c` is not a whole number, no: a price that matches the formula hides nothing. |
+| 4, short summary | Three of the four games with evidence missed the same thing: the shown figure and the drawn one were not the same row. | Two of the four missed when disclosing rates, each in its own way: Genshin dropped a word, and a Blue Archive tutorial kept an old rate. Arknights makes its table by hand, which is a risk; the article shows no error in it. | In part. It is fewer games and not one shared fault. The rule stays: a shown figure is computed from the row the server draws from. |
+| 5 | Each of the nine points is divided by the country's mean wage. | The three points on a United States wage are divided by a median. | Yes. The nine points, their median of 1.15% and the ฿8.30 are unchanged, and the limits in section 5 of 2.0.4 already named that median. |
+| 6 | The first draft's 909 pulls cost up to 3 times FGO NP5. | They cost 1.6 to 1.8 times as much. | Yes. The draft is still dearer than FGO NP5 (500 to 567 pulls), by less. |
+| 7 | The last member differs from its siblings by up to `(N_r−1)/2` ULP, small but not zero. | That ceiling is the distance from its own ideal; from a sibling with the same ideal it is `N_r/2` ULP. | In part. The printed 0.018% stands as a ceiling, worked at `N_r = 50`, `rho = 7` and `B = 0.70` with equal weights. At those values the real distance is 0. |
+| 9 | Change one value of `B`, and every per-character rate must move. | Move rate between two bands, and every figure that depends on the moved values must move. | In part. One changed value stops at I1 first, and a band that did not move keeps its per-character base rates. A figure that must be edited by hand is still a printed copy. |
+| 9 | Set `P = 1`, and the build fails (I9, I5b). | The build stops at I9 when `tau_max < 1`. | Not for every design. With `tau_max` at 1, I9 lets the setup through. |
 
 ### Added
 
@@ -29,6 +54,27 @@ which surface an entry applies to would state something false of the other surfa
 - The secret scanner, its gate, their tests and the git hooks are copied again from the article template. The tests now stand in eight files, and the CodeRabbit configuration names all of them.
 - `node scripts/figures.mjs --check` now fails when a figure gains a digit or a decimal at its end, and both it and `node scripts/pity-example.mjs --check` fail when a figure they check changes places with another number on its line. No figure of the article changes.
 - Four pointers and labels are corrected: the version line links to `CHANGELOG.md`, where the newest entry is; FGO's per-card figure carries its percent signs and says it is cut, not rounded; the reach of a lower pity level points to `scripts/pity-example.mjs`, where its chain is worked; and the reference page's note on I16 names the file whose head holds the notice. No rule and no figure changes.
+- Five promises are narrower than in 2.0.4:
+  - Sections 1 and 4: "a growing roster never changes the rate" now promises only the band rate. A character's own rate can change.
+  - Section 1 and the short summary: "the number the player sees is the row the server draws from" now promises that the number is computed from that row. The screen prints `D_char`, which includes the effect of pity, so the two numbers need not be equal.
+  - Section 2: where only the base rate is declared, "the declared number is always lower than the truth" now holds for the top band with a pity only. The other bands can give more or less than declared.
+  - Section 8: 2.0.4 said that the banner can return nothing to a player who has everything. The text now says that a finished character drawn again still grants shards, and promises nothing about what those shards buy.
+  - Sections 4 and 8: three sentences that spoke of every such game now speak only of games the article has data for. A floor pity is in four games, not "in every game with three bands or more"; unequal shards are in the three games whose tables are given; a sink for shards is in the five games named.
+- Section 3: I18 now says that it applies where a floor pity exists; before, it did not say so.
+- Section 3, the evidence note of I13: it now names two inputs it left out (`u = 0`, equal weights) and says both sets of pull counts are estimates counted after the first copy. The figures do not change.
+- Section 5: the wage figure must be checked again at the start of every year, as the revalidate line already said; the formula line said "should update". The footer and the licence page now advise the reader to check the latest figure before use.
+- Sections 1 and 9, a rule loosened: the search for a second source counts a live rate only. Made-up numbers in an example or a test fixture, not copied from the live rates, do not count.
+- Section 6: a sentence says that the article does not print the rates and the `S` of the first draft, so its 909 pulls cannot be worked again from the article.
+- `scripts/pity-example.mjs` has a new value, `epicWithoutFloor`: what epic delivers with the legendary pity alone. Its `--check` now looks for that figure in the sentence under the table, where it looked for the base rate before. Its test compares two ways of counting the value: the closed form, and the walk of the chain with the floor out of reach.
+- `scripts/pity-example.mjs` refuses a setup whose legendary base rate is 1, which I4 does not allow. No figure of the article changes.
+
+### Fixed
+
+- Section 3. I3's failure said that pity is forced to choose from an empty band and errors for good; it now says that the empty band is still drawn on an ordinary pull and the pool's rates sum to 1 minus the `B[r]` of every empty band, and that the permanent error belongs to a design with a hand-declared pity target. I7's failure said that one `w = 0` divides by zero; it now says that one such member gets a rate of 0 (unless it is featured or takes the rounding rest), which fails I11 too, and that a band divides by zero when its weights sum to 0, as when all of them are 0. It also said that `w < 0` gives a negative rate; it now says that it may.
+- Section 6. The floor pity lifts epic from 8.8557%, what epic delivers with the legendary pity alone, where the text started from the base rate, 8.8666%. The swing of `S[legendary]` is 14.6 times, not 14. Six duplicates was called the only value that divides evenly; every multiple of 3 does.
+- Section 7. "Flat plus a single hard step, as in FGO and Blue Archive" now gives FGO one step and Blue Archive two, and no longer says that this document's own design has a single step. "All five games declare the pity target" now says that the article found none that says it computes one.
+- Section 9. The check with `w = 0` still expects the build to stop at I7. Its reason now follows I7: a member with a rate of 0 must not stay in the pool, and the division by zero belongs to a band whose weights sum to 0.
+- The split pages under `docs/` carry the same corrections.
 
 ## [2.0.4] - 2026-12-22
 
