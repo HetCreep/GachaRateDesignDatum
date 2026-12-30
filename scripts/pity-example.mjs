@@ -140,7 +140,8 @@ export function simulate({ pulls, seed } = SIM_DEFAULT, setup = PITY_SETUP) {
   return { pulls, seed, share: Object.fromEntries(BANDS.map((r) => [r, count[r] / pulls])) };
 }
 
-// How many standard errors the simulated share of a band sits from its exact delivered rate.
+// How far the simulated share of a band sits from its exact delivered rate, in BINOMIAL standard errors: the yardstick of
+// independent pulls. Pity ties one pull to the next, so this is a reference distance and not a calibrated standard error.
 export const zScore = (share, exact, pulls) => (share - exact) / Math.sqrt((exact * (1 - exact)) / pulls);
 
 // ---- the figures as the document prints them -------------------------------------------------------------------
@@ -162,14 +163,14 @@ export function printed(setup = PITY_SETUP, c = chain(setup)) {
     { id: 'legendary cycle length', value: `E[cycle] = ${c.cycle.toFixed(2)} pull`, how: 'the mean number of pulls between two legendary drops, exact', site: rowPityLegendary },
     { id: 'setup P[epic]', value: `= ${setup.pityEpic} `, how: 'the threshold the chain was walked with', site: rowPityEpic },
     { id: 'epic floor reach', value: `reach = ${pct(c.reachEpic, 2)}%`, how: 'forced-epic pulls per epic-level cycle, exact', site: rowPityEpic },
-    { id: 'epic floor reach as printed before v1.2.0', value: `${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, how: `(1 - B[epic])^${setup.pityEpic - 1}: as if only an epic drop reset the epic counter`, site: lineOldReach },
+    { id: 'epic floor reach as printed before v1.2.0', value: `เป็น ${pct(c.reachEpicIfOnlyEpicReset, 2)}%`, how: `(1 - B[epic])^${setup.pityEpic - 1}: as if only an epic drop reset the epic counter`, site: lineOldReach },
   ];
   rows.push({ id: 'epic floor reach, repeated in the sentence under the table', value: ` ${pct(c.reachEpic, 2)}% `, how: 'the same exact reach', site: lineOldReach });
-  rows.push({ id: 'setup base epic, repeated in the sentence under the table', value: ` ${pct(c.base.epic, 4)}% `, how: 'the same base rate', site: lineEpicLift });
-  rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: ` ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
+  rows.push({ id: 'setup base epic, repeated in the sentence under the table', value: `จาก ${pct(c.base.epic, 4)}% `, how: 'the same base rate', site: lineEpicLift });
+  rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: `เป็น ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
   for (const band of BANDS) {
     rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
-    rows.push({ id: `delivered ${band}`, value: ` ${pct(c.delivered[band], 4)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
+    rows.push({ id: `delivered ${band}`, value: `%${pct(c.delivered[band], 4).padStart(11)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
   }
   return rows.map((r) => ({ ...r, pages: PAGES }));
 }

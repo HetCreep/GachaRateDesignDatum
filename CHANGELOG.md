@@ -27,6 +27,8 @@ which surface an entry applies to would state something false of the other surfa
 ### Changed
 
 - The secret scanner, its gate, their tests and the git hooks are copied again from the article template. The tests now stand in eight files, and the CodeRabbit configuration names all of them.
+- `node scripts/figures.mjs --check` now fails when a figure gains a digit or a decimal at its end, and both it and `node scripts/pity-example.mjs --check` fail when two figures on one line change places. No figure of the article changes.
+- Four pointers and labels are corrected: the version line links to `CHANGELOG.md`, where the newest entry is; FGO's per-card figure carries its percent signs and says it is cut, not rounded; the reach of a lower pity level points to `scripts/pity-example.mjs`, where its chain is worked; and the reference page's note on I16 names the file whose head holds the notice. No rule and no figure changes.
 
 ## [2.0.4] - 2026-12-22
 

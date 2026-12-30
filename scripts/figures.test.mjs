@@ -266,3 +266,40 @@ test('a figure that is printed and not checked names no page and is left out of 
   assert.deepEqual(info.map((r) => [r.id, r.value]), [['section 5 old points that reproduce', '6 of 9']]);
   assert.deepEqual(missingRows(info, () => { throw new Error('never read'); }), []);
 });
+
+test('every checked value ends at its last digit, so a figure that gains a digit or a decimal fails its check', () => {
+  for (const r of printed().filter((x) => x.pages.length)) {
+    for (const tail of ['0', '.5', ',5']) {
+      const end = r.value.search(/\d(?=\D*$)/) + 1; // the place after the value's last digit
+      const grown = r.value.slice(0, end) + tail + r.value.slice(end); // " 103,520" becomes " 103,5200"
+      const read = (page) => readDoc(page).split(/\r?\n/).map((l) => (r.site(l) ? l.replace(r.value, grown) : l)).join('\n');
+      assert.ok(missingAt(read).some((m) => m.id === r.id), `${r.id}: ${JSON.stringify(grown)} was read as the figure`);
+    }
+  }
+});
+
+test('two figures that stand on one claim line and change places fail the check', () => {
+  const swap = (a, b) => (page) => readDoc(page).split(/\r?\n/).map((l) => (l.includes(a) && l.includes(b) ? l.replace(a, '\u0001').replace(b, a).replace('\u0001', b) : l)).join('\n');
+  const ids = (a, b) => [...new Set(missingAt(swap(a, b)).map((m) => m.id))];
+  assert.deepEqual(ids('74.3%', '89.4%'), ['I2 pool 20', 'I2 pool 50']);
+  assert.ok(ids('1.72%', '1.15%').includes('section 5 median'));
+  assert.ok(ids('1.75%', '1.29%').includes('section 5 comparison median'));
+});
+
+test('--check exits 1 and names the figure when a page of a real tree prints another number', () => {
+  // The script and its pages copied into an empty folder, one figure changed there: the command itself is asked, not the function under it.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'figures-red-'));
+  const pages = [...new Set(printed().flatMap((r) => r.pages))];
+  try {
+    for (const rel of ['scripts/figures.mjs', ...pages]) {
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, rel), readDoc(rel).replace('= ฿8.30\n', '= ฿8.31\n').replace('= ฿8.30\r\n', '= ฿8.31\r\n'));
+    }
+    const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /FAIL section 5 price per pull in docs\/guides\/pricing-and-example\.md/);
+    assert.match(r.stdout, /figures: 2 FAIL of 34 claim lines/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
+  }
+});

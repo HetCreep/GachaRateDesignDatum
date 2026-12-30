@@ -169,3 +169,33 @@ test('--help prints usage to stdout and exits 0', () => {
   assert.equal(r.status, 0);
   assert.match(r.stdout, /usage: node scripts\/pity-example\.mjs/);
 });
+
+test('two figures that stand on one claim line and change places fail the check', () => {
+  const swap = (a, b) => (page) => readDoc(page).split(/\r?\n/).map((l) => (l.includes(a) && l.includes(b) ? l.replace(a, '\u0001').replace(b, a).replace('\u0001', b) : l)).join('\n');
+  const ids = (a, b) => [...new Set(missingRows(ROWS, swap(a, b)).map((m) => m.id))];
+  for (const [band, base, delivered] of [['legendary', '3.3000 %', '3.4193 %'], ['epic', '8.8666 %', '13.3910 %'], ['rare', '23.8234 %', '22.5638 %'], ['common', '64.0100 %', '60.6258 %']]) {
+    assert.ok(ids(base, delivered).includes(`delivered ${band}`), `${band}: base and delivered changed places unseen`);
+  }
+  assert.ok(ids('8.8666%', '13.3910%').includes('delivered epic, repeated in the sentence under the table'));
+});
+
+test('--check exits 1 and names the figure when a page of a real tree prints another number', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pity-red-'));
+  const pages = [...new Set(ROWS.flatMap((r) => r.pages))];
+  try {
+    for (const rel of ['scripts/figures.mjs', 'scripts/pity-example.mjs', ...pages]) {
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, rel), rel.endsWith('.md') ? readDoc(rel).replace('13.3910 %', '13.3900 %') : readDoc(rel));
+    }
+    const r = run(path.join(tmp, 'scripts', 'pity-example.mjs'), '--check');
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /FAIL delivered epic in docs\/guides\/pricing-and-example\.md/);
+    assert.match(r.stdout, /pity-example: 2 FAIL of 34 claim lines/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
+  }
+});
+
+test('the z score is the distance in binomial standard errors: 0.75 against 0.5 over 16 pulls is 2', () => {
+  assert.equal(zScore(0.75, 0.5, 16), 2);
+});
