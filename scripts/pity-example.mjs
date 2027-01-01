@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Re-derives the pity figures of section 6 of GACHA-RATE-DESIGN-LOCK-PUBLIC.md (the locked example), so a reader can
 // check them instead of trusting them: the reach of each pity level, the mean legendary cycle and the delivered rate
-// of every band when both pity levels run. Zero dependencies: node builtins only. The chain is walked in exact
+// of every band when both pity levels run, and the pulls to a full character that follow from them. Zero dependencies: node builtins only. The chain is walked in exact
 // arithmetic (BigInt rationals); a seeded simulation is the second witness.
 //
 // Usage: node scripts/pity-example.mjs              prints every figure with the setup it was computed from
@@ -12,8 +12,10 @@
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
 // What it covers: section 6's pity block, its base-and-delivered table and the sentence under the table, which repeats
-// two of those figures and adds what epic delivers without its floor. What it does NOT cover: how the four base rates and
-// the two thresholds were chosen (section 6 says how), the price lines and the duplicate tables of section 6.
+// two of those figures and adds what epic delivers without its floor; and the star ladder's pulls to a full character, with
+// the first draft's count as section 2's formula gives it. What it does NOT cover: how the four base rates and the two
+// thresholds were chosen (section 6 says how), the first draft's 909 itself, the 6 duplicates
+// as section 6 prints them, the "1.5 to 1.8 times" beside the 877, the price lines and the shard tables of section 6.
 // The figures of sections 3 and 5 are scripts/figures.mjs's.
 //
 // The rules the chain implements (the document's sections 1 and 2):
@@ -39,6 +41,22 @@ export const PITY_SETUP = Object.freeze({
   pityLegendary: 100,
   pityEpic: 10,
 });
+
+// Setup: section 6's star ladder. Every band needs `duplicates` copies after the first; `members` is how many characters
+// share each band in the example. `firstDraft` is the first draft's count, worked at the base rate by the source project.
+export const LADDER_SETUP = Object.freeze({
+  duplicates: 6,
+  members: Object.freeze({ legendary: 2, epic: 3, rare: 2 }),
+  firstDraft: 909,
+});
+
+// Section 2: pulls_to_terminal(i) = shards to the last star / (S x D_char(i)). Shards over S is the duplicates, and with
+// equal weights D_char(i) = D[r] / members. D is the DELIVERED rate; the base rate gives the older 364, 203 and 50.
+export function pullsToFull(c, { duplicates, members, firstDraft } = LADDER_SETUP) {
+  for (const n of [duplicates, ...Object.values(members)]) if (!Number.isInteger(n) || n < 1) throw new RangeError('duplicates and members must be integers of at least 1');
+  const pulls = Object.fromEntries(Object.entries(members).map(([r, n]) => [r, (duplicates * n) / c.delivered[r]]));
+  return { pulls, firstDraft: (firstDraft * c.base.legendary) / c.delivered.legendary };
+}
 
 // ---- exact rationals: [numerator, denominator], always reduced ---------------------------------------------------
 const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
@@ -157,6 +175,8 @@ const rowDelivered = (band) => (line) => line.startsWith(band) && /^[a-z]+\s+\d+
 const lineOldReach = (line) => line.includes('v1.2.0') && line.includes('reach');
 // The sentence under the table prints what epic delivers without its floor and with it (its first line) and the epic reach (the line that also holds the older figure).
 const lineEpicLift = (line) => line.startsWith('floor pity ของ epic');
+const rowPulls = (band) => (line) => line.startsWith(band) && /^[a-z]+\s+\d+ ตัว\s+\d+ pull/.test(line);
+const lineFirstDraft = (line) => line.includes('÷') && line.includes('FGO NP5');
 const pct = (x, digits) => (x * 100).toFixed(digits);
 
 export function printed(setup = PITY_SETUP, c = chain(setup)) {
@@ -175,6 +195,12 @@ export function printed(setup = PITY_SETUP, c = chain(setup)) {
     rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, mark: `${band} ${' '.repeat(9 - band.length)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
     rows.push({ id: `delivered ${band}`, value: ` ${pct(c.delivered[band], 4)} %`, mark: `%${pct(c.delivered[band], 4).padStart(11)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
   }
+  const full = pullsToFull(c);
+  for (const [band, n] of Object.entries(LADDER_SETUP.members)) {
+    const row = `${band.padEnd(12)}${n} ตัว${full.pulls[band].toFixed(0).padStart(6)} pull`;
+    rows.push({ id: `pulls to a full ${band}`, value: row, how: `${LADDER_SETUP.duplicates} duplicates x ${n} members / the delivered rate`, site: rowPulls(band) });
+  }
+  rows.push({ id: "the first draft's count by section 2's formula", value: ` ${full.firstDraft.toFixed(0)} pull `, mark: ` ${full.firstDraft.toFixed(0)} pull (${LADDER_SETUP.firstDraft} × ${pct(c.base.legendary, 4)} ÷ ${pct(c.delivered.legendary, 4)}) `, how: 'its base-rate count x base / delivered', site: lineFirstDraft });
   return rows.map((r) => ({ ...r, pages: PAGES }));
 }
 

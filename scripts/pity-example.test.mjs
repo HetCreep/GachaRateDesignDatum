@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chain, simulate, zScore, printed, PITY_SETUP } from './pity-example.mjs';
+import { chain, simulate, zScore, printed, pullsToFull, PITY_SETUP, LADDER_SETUP } from './pity-example.mjs';
 import { missingRows } from './figures.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -126,7 +126,7 @@ test('--check exits 0 and prints a PASS summary against the shipped document', (
   const r = run(ENTRY, '--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /SUM\(delivered\) = 1 exactly/);
-  assert.match(r.stdout, /pity-example: PASS \(17 figures at 34 claim lines\)/);
+  assert.match(r.stdout, /pity-example: PASS \(21 figures at 42 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -136,7 +136,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = run(path.join(link, 'pity-example.mjs'), '--check');
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /pity-example: PASS \(17 figures at 34 claim lines\)/);
+    assert.match(r.stdout, /pity-example: PASS \(21 figures at 42 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -185,7 +185,7 @@ test('--check exits 1 and names the figure when a page of a real tree prints ano
     const r = run(path.join(tmp, 'scripts', 'pity-example.mjs'), '--check');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /FAIL delivered epic in docs\/guides\/pricing-and-example\.md/);
-    assert.match(r.stdout, /pity-example: 2 FAIL of 34 claim lines/);
+    assert.match(r.stdout, /pity-example: 2 FAIL of 42 claim lines/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
   }
@@ -226,4 +226,30 @@ test('the command prints each figure once, without the words the check reads aro
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^delivered epic: 13\.3910 %  \(/m);
   assert.match(r.stdout, /^setup base epic: 8\.8666 %  \(/m);
+});
+
+test('pulls to a full character at the delivered rate: 351, 134 and 53; the base rate gives the older 364, 203 and 50', () => {
+  const round = (o) => Object.values(o).map((x) => x.toFixed(0));
+  assert.deepEqual(round(pullsToFull(C).pulls), ['351', '134', '53']);
+  assert.deepEqual(round(pullsToFull({ ...C, delivered: C.base }).pulls), ['364', '203', '50']);
+});
+
+test("the first draft's 909 pulls, worked at the base rate, are 877 at the delivered one", () => {
+  assert.equal(pullsToFull(C).firstDraft.toFixed(0), '877');
+});
+
+test('a ladder with no duplicates, or a band with no member, is refused', () => {
+  assert.throws(() => pullsToFull(C, { ...LADDER_SETUP, duplicates: 0 }), RangeError);
+  assert.throws(() => pullsToFull(C, { ...LADDER_SETUP, members: { ...LADDER_SETUP.members, epic: 0 } }), RangeError);
+});
+
+test('a pull count put back to the base rate, or a changed pool size, fails the check in either page', () => {
+  for (const page of ['GACHA-RATE-DESIGN-LOCK-PUBLIC.md', 'docs/guides/pricing-and-example.md']) {
+    for (const [right, wrong] of [['2 ตัว   351 pull', '2 ตัว   364 pull'], ['3 ตัว   134 pull', '3 ตัว   203 pull'], ['2 ตัว    53 pull', '2 ตัว    50 pull'], ['3 ตัว   134 pull', '4 ตัว   134 pull'], [' 877 pull (', ' 909 pull (']]) {
+      assert.equal(readDoc(page).split(right).length, 2, `${page} prints "${right}" once`);
+      const missing = missingRows(ROWS, (p) => (p === page ? readDoc(p).replace(right, wrong) : readDoc(p)));
+      assert.equal(missing.length, 1, `${page}: ${right} -> ${wrong}`);
+      assert.equal(missing[0].file, page);
+    }
+  }
 });

@@ -18,6 +18,26 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [3.0.1] - 2027-01-01
+
+Correct the star ladder counts and the sentences around them
+
+This version is PATCH (`GOVERNANCE.md`, How a version is sized): it corrects the article, and no BASE value and no invariant moves. If you used the pull counts 364, 203 or 50, or the 1.6 to 1.8 times of the first draft's 909, as a yardstick, use the new ones.
+
+### Changed
+
+- Section 6, star ladder: the counts of the example were 364, 203 and 50, worked from the base rate. By section 2's formula with the delivered rate, counted after the first copy, they are 351 (legendary, 2 characters), 134 (epic, 3) and 53 (rare, 2). The block now prints the character counts.
+- `node scripts/pity-example.mjs --check` now also holds the three pull counts with their pool sizes and the 877, and has tests for them.
+
+### Fixed
+
+- Section 6: the first draft's 909 was worked from the base rate. By the formula it is 877 (909 × 3.3000 ÷ 3.4193), 1.5 to 1.8 times FGO NP5, not 1.6 to 1.8. The note on what is not printed now names the number of duplicates and `S`; before, it named the rates and `S`.
+- Section 5: the sentence that China joins the same group at once (3.36-4.20%, not 12-16%) is replaced. With the mean wage, the distance between the lowest and the highest point falls from 8.6 times to 4.5 times; China goes from 12.70-15.88% to 3.36-4.20%, and its lowest point is still about 2.3 times the next country's highest.
+- Section 6: `P = 80` had no source in the text. It comes from FGO's reach of 7.1% (`0.992^329`, a rate of 0.8% and a ceiling of 330). The text said that the reach at 100 is lower than every exemplar's; it now names the three games the source project compared: Genshin, HSR and FGO. The source project took FGO at the featured card's 0.8%, not the whole band's 1%, and recorded no reason.
+- Section 5, caution: 1.15% is the Blue Archive (median) point, one of the three that cannot be worked again, and neither Blue Archive point can, so the sentence on one bad point does not cover it. Before, the text did not say so. 1.15% and ฿8.30 do not move.
+- Section 5: the comparison set is worked from the prices and wages kept in the script, read from the sources above; before, the text said they were stated above.
+- Section 6: a line under the delivered table says that each figure is rounded to four decimals, so the four add to 99.9999 and not 100.
+
 ## [3.0.0] - 2026-12-30
 
 Set input bounds, round every shown rate, define how I13 counts
