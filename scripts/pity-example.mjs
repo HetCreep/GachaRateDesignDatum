@@ -11,7 +11,7 @@
 //        node scripts/pity-example.mjs --help
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
-// What it covers: section 6's pity block, its base-and-delivered table and the sentence under the table, which repeats
+// What it covers: section 6's base block of four rates at seven decimals, its pity block, its base-and-delivered table and the sentence under the table, which repeats
 // two of those figures and adds what epic delivers without its floor; and the star ladder's pulls to a full character, with
 // the first draft's count as section 2's formula gives it. What it does NOT cover: how the four base rates and the two
 // thresholds were chosen (section 6 says how), the first draft's 909 itself, the 6 duplicates
@@ -172,6 +172,7 @@ const PAGES = [DOC, 'docs/guides/pricing-and-example.md'];
 const rowPityLegendary = (line) => line.startsWith('P[legendary]');
 const rowPityEpic = (line) => line.startsWith('P[epic]');
 const rowDelivered = (band) => (line) => line.startsWith(band) && /^[a-z]+\s+\d+\.\d+ %\s+\d+\.\d+ %/.test(line);
+const rowBase = (band) => (line) => line.startsWith(band) && /^[a-z]+\s+0\.\d{7}\s/.test(line); // the first table, seven decimals
 const lineOldReach = (line) => line.includes('v1.2.0') && line.includes('reach');
 // The sentence under the table prints what epic delivers without its floor and with it (its first line) and the epic reach (the line that also holds the older figure).
 const lineEpicLift = (line) => line.startsWith('floor pity ของ epic');
@@ -192,7 +193,8 @@ export function printed(setup = PITY_SETUP, c = chain(setup)) {
   rows.push({ id: 'delivered epic without its floor, in the sentence under the table', value: ` ${pct(c.epicWithoutFloor, 4)}% `, mark: `จาก ${pct(c.epicWithoutFloor, 4)}% `, how: 'the legendary pity alone, exact', site: lineEpicLift });
   rows.push({ id: 'delivered epic, repeated in the sentence under the table', value: ` ${pct(c.delivered.epic, 4)}% `, mark: `เป็น ${pct(c.delivered.epic, 4)}% `, how: 'the same delivered rate', site: lineEpicLift });
   for (const band of BANDS) {
-    rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, mark: `${band} ${' '.repeat(9 - band.length)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the base rate the chain was walked with', site: rowDelivered(band) });
+    rows.push({ id: `setup base ${band}, seven decimals`, value: ` ${c.base[band].toFixed(7)} `, mark: `${band.padEnd(12)}${c.base[band].toFixed(7)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the base rate the chain was walked with', site: rowBase(band) });
+    rows.push({ id: `setup base ${band}`, value: ` ${pct(c.base[band], 4)} %`, mark: `${band} ${' '.repeat(9 - band.length)}${pct(c.base[band], 4).padStart(10)} %`, how: 'the same base rate as the second table prints it, four decimals', site: rowDelivered(band) });
     rows.push({ id: `delivered ${band}`, value: ` ${pct(c.delivered[band], 4)} %`, mark: `%${pct(c.delivered[band], 4).padStart(11)} %`, how: 'E[drops per cycle] / E[cycle length], exact', site: rowDelivered(band) });
   }
   const full = pullsToFull(c);

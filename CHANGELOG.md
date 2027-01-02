@@ -18,6 +18,22 @@ under Keep a Changelog's type headings — nothing was reworded. The one deliber
 those two items (present on `docs/README.md` only), and merging them into one file without marking
 which surface an entry applies to would state something false of the other surface.
 
+## [Unreleased]
+
+Put back a lost sentence and widen what the two checks hold
+
+No rule and no figure of the article changes.
+
+### Changed
+
+- `node scripts/figures.mjs --check` now holds the count of old points that reproduce (6 of 9) at the four places that print it in digits, on both pages; before, it printed the count and compared it with no page. It holds 21 figures at 42 claim lines.
+- `node scripts/pity-example.mjs --check` now holds the four base rates at seven decimals, as the chain is walked with them, on both pages; before, it held only the four-decimal ones of the delivered table. It holds 25 figures at 50 claim lines.
+- What `node scripts/figures.mjs` prints beside I2 and I13 now names the bands, the members and the other inputs they are worked from.
+
+### Fixed
+
+- The split page on prices had lost one sentence of section 5: that the yearly check of the wages goes with the round of the compliance checklist in section 4. It is back, word for word from the long page.
+
 ## [3.0.1] - 2027-01-01
 
 Correct the star ladder counts and the sentences around them
