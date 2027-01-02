@@ -97,7 +97,7 @@ test('a page that lost its claim line fails by name, never passes as nothing to 
 test('--check exits 0 and prints a PASS summary against the shipped document', () => {
   const r = run('--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /figures: PASS \(17 figures at 34 claim lines\)/);
+  assert.match(r.stdout, /figures: PASS \(21 figures at 42 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -109,7 +109,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = spawnSync(process.execPath, [path.join(link, 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 120000 });
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /figures: PASS \(17 figures at 34 claim lines\)/);
+    assert.match(r.stdout, /figures: PASS \(21 figures at 42 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -125,7 +125,7 @@ test('I2 refuses a setup that does not have exactly three bands', () => {
 test('missingRows names a page that cannot be read, for every figure it carries', () => {
   const read = (rel) => { if (rel === 'docs/guides/pricing-and-example.md') throw Object.assign(new Error('gone'), { code: 'ENOENT' }); return readDoc(rel); };
   const gone = missingRows(printed(), read);
-  assert.equal(gone.length, 11); // section 5's five figures and the comparison set's six
+  assert.equal(gone.length, 15); // section 5's five figures, the comparison set's six and the four counts of points that reproduce
   assert.ok(gone.every((g) => g.file === 'docs/guides/pricing-and-example.md' && g.why === 'cannot be read (ENOENT)'));
 });
 
@@ -239,9 +239,9 @@ test('section 5 comparison set: a point whose country has no wage is refused by 
 
 test('every checked value carries the character before it, so a figure that gains a leading digit fails its check', () => {
   const rows = printed().filter((r) => r.pages.length);
-  assert.equal(rows.length, 17);
+  assert.equal(rows.length, 21);
   for (const r of rows) {
-    assert.match(r.value, /^[ ฿]/, `${r.id} has no left boundary: ${JSON.stringify(r.value)}`);
+    assert.match(r.value, /^[ ฿*]/, `${r.id} has no left boundary: ${JSON.stringify(r.value)}`);
     const grown = r.value[0] + '1' + r.value.slice(1); // " 8 เท่า" becomes " 18 เท่า", "฿8.30" becomes "฿18.30"
     const read = (page) => readDoc(page).split(/\r?\n/).map((l) => (r.site(l) ? l.replace(r.value, grown) : l)).join('\n');
     assert.ok(missingAt(read).some((m) => m.id === r.id), `${r.id}: ${JSON.stringify(grown)} was read as the figure`);
@@ -261,10 +261,18 @@ test('a range end or one of the nine comparison points that changes on its page 
   assert.deepEqual(ids('1.54, 3.23 และ 4.03', '1.54, 3.32 และ 4.03'), ['section 5 comparison points']);
 });
 
-test('a figure that is printed and not checked names no page and is left out of the count', () => {
-  const info = printed().filter((r) => !r.pages.length);
-  assert.deepEqual(info.map((r) => [r.id, r.value]), [['section 5 old points that reproduce', '6 of 9']]);
-  assert.deepEqual(missingRows(info, () => { throw new Error('never read'); }), []);
+test('every printed figure is checked: none is printed without a page', () => {
+  assert.deepEqual(printed().filter((r) => !r.pages.length).map((r) => r.id), []);
+});
+
+test('the count of old points that reproduce is held at each place that tells it, on both pages', () => {
+  const ids = (from, to) => missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
+  const twice = (id) => [id, id];
+  assert.deepEqual(ids('reproduce: 6 of 9', 'reproduce: 7 of 9'), twice('section 5 old points that reproduce'));
+  assert.deepEqual(ids('6 จาก 9 จุด', '7 จาก 9 จุด'), twice('section 5 old points that reproduce, in the note'));
+  assert.deepEqual(ids('**6 จุดคำนวณซ้ำได้', '**7 จุดคำนวณซ้ำได้'), twice('section 5 points that reproduce, the list'));
+  assert.deepEqual(ids('ตรงภายใน 0.01**', 'ตรงภายใน 0.02**'), twice('section 5 points that reproduce, the list'));
+  assert.deepEqual(ids('**3 จุดคำนวณซ้ำไม่ได้', '**2 จุดคำนวณซ้ำไม่ได้'), twice('section 5 points that do not reproduce, the list'));
 });
 
 test('every checked value ends at its last digit, so a figure that gains a digit or a decimal fails its check', () => {
@@ -291,7 +299,7 @@ test('--check exits 1 and names the figure when a page of a real tree prints ano
     const r = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'figures.mjs'), '--check'], { encoding: 'utf8', timeout: 60000 });
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /FAIL section 5 price per pull in docs\/guides\/pricing-and-example\.md/);
-    assert.match(r.stdout, /figures: 2 FAIL of 34 claim lines/);
+    assert.match(r.stdout, /figures: 2 FAIL of 42 claim lines/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
   }

@@ -185,7 +185,7 @@ const rowI10 = (line) => line.startsWith('| **I10**');
 const rowI13 = (line) => line.startsWith('| **I13**');
 const DEPARTURE_PAGES = [DOC, 'docs/explanation/departure.md'];
 const lineNoPityMember = (line) => line.includes('pool ที่ไม่มีสมาชิกที่ pity rarity');
-// Every value carries the character that stands before it on its claim line (a space, or the baht sign), so a figure
+// Every value carries the character that stands before it on its claim line (a space, the baht sign, or the star of bold text), so a figure
 // that gains a leading digit ("18 เท่า" for "8 เท่า", "฿18.30" for "฿8.30") is not read as the figure
 // (scripts/pity-example.mjs writes its values the same way). Where another number on the claim line could stand in
 // a figure's place, the row also has a `mark`: the figure with the words around it. The check then reads the mark; the value is what is printed here.
@@ -196,6 +196,11 @@ const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
 // The comparison set's lines carry its name, so they are never read as the claim lines above.
 const lineCmpMeanMedian = (line) => /^ชุดเทียบ.*ค่าเฉลี่ย \d/.test(line);
 const lineCmpPoints = (line) => line.startsWith('เก้าจุดของชุดเทียบ');
+// The four places that tell how many of the old points reproduce.
+const lineCmpScript = (line) => line.startsWith('สคริปต์ `scripts/figures.mjs` คำนวณชุดเทียบใหม่');
+const lineCmpNote = (line) => line.startsWith('เก้าจุดและ ฿');
+const lineCmpYes = (line) => /^\*\*\d+ จุดคำนวณซ้ำได้/.test(line);
+const lineCmpNo = (line) => /^\*\*\d+ จุดคำนวณซ้ำไม่ได้/.test(line);
 const range = (s) => ` ${s.min.toFixed(2)}-${s.max.toFixed(2)}%`;
 const thaiList = (xs) => ` ${xs.slice(0, -1).join(', ')} และ ${xs[xs.length - 1]}`; // "a, b and c", as the note prints it
 const lineCmpDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ (ชุดเทียบ) ฿');
@@ -223,7 +228,10 @@ export function printed() {
     { id: 'section 5 range', value: range(p), how: 'least and greatest of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 daily wage', value: `฿${p.dailyWage.toFixed(2)}`, mark: ` = ฿${p.dailyWage.toFixed(2)}/วัน`, how: `${PRICE_SETUP.monthlyWageBaht.toLocaleString('en-US')} / ${PRICE_SETUP.paidDays}`, site: lineDailyWage, pages: PRICE_PAGES },
     { id: 'section 5 price per pull', value: `฿${p.pricePerPull.toFixed(2)}`, mark: ` ${p.median.toFixed(2)}% × ฿${p.dailyWage.toFixed(2)} = ฿${p.pricePerPull.toFixed(2)}`, how: 'median x daily wage', site: linePrice, pages: PRICE_PAGES },
-    { id: 'section 5 old points that reproduce', value: `${c.reproduced} of ${c.rows.length}`, how: `at the wages the source used, within ${COMPARISON_SETUP.tolerance}; not reproduced: ${c.rows.filter((r) => !r.reproduces).map((r) => `${r.label} ${r.old.toFixed(2)} against ${r.then.toFixed(2)}`).join(', ')}`, site: null, pages: [] },
+    { id: 'section 5 old points that reproduce', value: ` ${c.reproduced} of ${c.rows.length}`, mark: `section 5 old points that reproduce: ${c.reproduced} of ${c.rows.length}`, how: `at the wages the source used, within ${COMPARISON_SETUP.tolerance}; not reproduced: ${c.rows.filter((r) => !r.reproduces).map((r) => `${r.label} ${r.old.toFixed(2)} against ${r.then.toFixed(2)}`).join(', ')}`, site: lineCmpScript, pages: PRICE_PAGES },
+    { id: 'section 5 old points that reproduce, in the note', value: ` ${c.reproduced} จาก ${c.rows.length} จุด`, how: 'the same count', site: lineCmpNote, pages: PRICE_PAGES },
+    { id: 'section 5 points that reproduce, the list', value: `*${c.reproduced} จุด`, mark: `*${c.reproduced} จุดคำนวณซ้ำได้ตรงภายใน ${COMPARISON_SETUP.tolerance}`, how: 'the same count, with the tolerance', site: lineCmpYes, pages: PRICE_PAGES },
+    { id: 'section 5 points that do not reproduce, the list', value: `*${c.rows.length - c.reproduced} จุด`, mark: `*${c.rows.length - c.reproduced} จุดคำนวณซ้ำไม่ได้`, how: 'the rest of the nine', site: lineCmpNo, pages: PRICE_PAGES },
     { id: 'section 5 comparison mean', value: ` ${c.mean.toFixed(2)}%`, mark: ` ค่าเฉลี่ย ${c.mean.toFixed(2)}%`, how: `mean of ${c.rows.map((r) => r.now.toFixed(2)).join(' ')}`, site: lineCmpMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 comparison median', value: ` ${c.median.toFixed(2)}%`, mark: ` มัธยฐาน ${c.median.toFixed(2)}%`, how: 'median of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 comparison range', value: range(c), how: 'least and greatest of the same nine', site: lineCmpMeanMedian, pages: PRICE_PAGES },
@@ -284,7 +292,7 @@ function main(argv) {
     return 0;
   }
   const rows = printed();
-  for (const r of rows) console.log(`${r.id}: ${r.value}  (${r.how})`);
+  for (const r of rows) console.log(`${r.id}: ${r.value.replace(/^[ *]/, '')}  (${r.how})`);
   if (!argv.includes('--check')) return 0;
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const missing = missingAt((page) => fs.readFileSync(path.join(root, page), 'utf8'));
