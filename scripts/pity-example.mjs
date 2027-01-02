@@ -11,7 +11,7 @@
 //        node scripts/pity-example.mjs --help
 // Report a problem: this repository's issues (see CONTRIBUTING.md).
 //
-// What it covers: section 6's pity block, its base-and-delivered table and the sentence under the table, which repeats
+// What it covers: section 6's base block of four rates at seven decimals, its pity block, its base-and-delivered table and the sentence under the table, which repeats
 // two of those figures and adds what epic delivers without its floor; and the star ladder's pulls to a full character, with
 // the first draft's count as section 2's formula gives it. What it does NOT cover: how the four base rates and the two
 // thresholds were chosen (section 6 says how), the first draft's 909 itself, the 6 duplicates

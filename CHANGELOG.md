@@ -26,9 +26,9 @@ No rule and no figure of the article changes.
 
 ### Changed
 
-- `node scripts/figures.mjs --check` now holds the count of old points that reproduce (6 of 9) at the four places that tell it, on both pages; before, it printed the count and compared it with no page. It holds 21 figures at 42 claim lines.
+- `node scripts/figures.mjs --check` now holds the count of old points that reproduce (6 of 9) at the four places that print it in digits, on both pages; before, it printed the count and compared it with no page. It holds 21 figures at 42 claim lines.
 - `node scripts/pity-example.mjs --check` now holds the four base rates at seven decimals, as the chain is walked with them, on both pages; before, it held only the four-decimal ones of the delivered table. It holds 25 figures at 50 claim lines.
-- What the two scripts print beside I2 and I13 now names the bands, the members and the other inputs they are worked from.
+- What `node scripts/figures.mjs` prints beside I2 and I13 now names the bands, the members and the other inputs they are worked from.
 
 ### Fixed
 

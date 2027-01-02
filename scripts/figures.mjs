@@ -188,7 +188,7 @@ const lineNoPityMember = (line) => line.includes('pool ที่ไม่มี�
 // Every value carries the character that stands before it on its claim line (a space, the baht sign, or the star of bold text), so a figure
 // that gains a leading digit ("18 เท่า" for "8 เท่า", "฿18.30" for "฿8.30") is not read as the figure
 // (scripts/pity-example.mjs writes its values the same way). Where another number on the claim line could stand in
-// a figure's place, the row also has a `mark`: the figure with the words around it. The check then reads the mark; the value is what is printed here.
+// a figure's place, the row also has a `mark`: the figure with the words around it. The check then reads the mark; the value is what is printed here, without that first character.
 const times = (x) => ` ${Number.isInteger(x) ? x : x.toFixed(1)} เท่า`; // "times", as the table prints it
 const lineMeanMedian = (line) => /^ค่าเฉลี่ย \d/.test(line);
 const lineDailyWage = (line) => line.startsWith('ค่าแรงเฉลี่ยทั้งประเทศ ฿');
@@ -196,7 +196,7 @@ const linePrice = (line) => line.startsWith('ราคาต่อ pull =');
 // The comparison set's lines carry its name, so they are never read as the claim lines above.
 const lineCmpMeanMedian = (line) => /^ชุดเทียบ.*ค่าเฉลี่ย \d/.test(line);
 const lineCmpPoints = (line) => line.startsWith('เก้าจุดของชุดเทียบ');
-// The four places that tell how many of the old points reproduce.
+// The four places that print in digits how many of the old points reproduce (the same lines and section 5's caution also say it in words).
 const lineCmpScript = (line) => line.startsWith('สคริปต์ `scripts/figures.mjs` คำนวณชุดเทียบใหม่');
 const lineCmpNote = (line) => line.startsWith('เก้าจุดและ ฿');
 const lineCmpYes = (line) => /^\*\*\d+ จุดคำนวณซ้ำได้/.test(line);

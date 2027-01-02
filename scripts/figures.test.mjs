@@ -96,6 +96,7 @@ test('a page that lost its claim line fails by name, never passes as nothing to 
 
 test('--check exits 0 and prints a PASS summary against the shipped document', () => {
   const r = run('--check');
+  assert.match(r.stdout, /^section 5 old points that reproduce: 6 of 9 /m); // the article quotes this line
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /figures: PASS \(21 figures at 42 claim lines\)/);
 });
@@ -265,7 +266,7 @@ test('every printed figure is checked: none is printed without a page', () => {
   assert.deepEqual(printed().filter((r) => !r.pages.length).map((r) => r.id), []);
 });
 
-test('the count of old points that reproduce is held at each place that tells it, on both pages', () => {
+test('the count of old points that reproduce is held at the four places that print it in digits, on both pages', () => {
   const ids = (from, to) => missingAt((page) => readDoc(page).replace(from, to)).map((m) => m.id);
   const twice = (id) => [id, id];
   assert.deepEqual(ids('reproduce: 6 of 9', 'reproduce: 7 of 9'), twice('section 5 old points that reproduce'));
