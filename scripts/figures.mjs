@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Re-derives the figures of GACHA-RATE-DESIGN-LOCK-PUBLIC.md that come from a calculation, so a reader can check
-// them instead of trusting them. Zero dependencies: node builtins only. Exact arithmetic (BigInt) where a rounding
-// rule decides the answer.
+// them instead of trusting them. Zero dependencies: node builtins only. Exact arithmetic (BigInt) for I2, where a
+// rounding rule decides the answer; the other figures are ordinary floating point, rounded as the document prints them.
 //
 // Usage: node scripts/figures.mjs            prints every figure with the setup it was computed from
 //        node scripts/figures.mjs --check    also reads the document and the split pages that carry a figure, and
@@ -137,8 +137,8 @@ export function price({ points, monthlyWageBaht, paidDays } = PRICE_SETUP) {
 // sources. Inputs: the price of one pull at each point (local currency) and each country's average wage, as the
 // source project recorded it ("then") and as read on that day ("now"). A daily wage is the monthly wage / 21.75 paid
 // days (a yearly wage / 12 first, a weekly wage x 52 / 12 first): the source project did not record its conversion,
-// and this one gives six of its nine points back. A point reproduces when the price now over the wage then lands
-// within `tolerance` of the old point. The United States wage is a median (the source's own choice); the others are means.
+// and this one gives six of its nine points back. A point reproduces when the price now over the wage then,
+// rounded to two decimals as the article prints it, lands within `tolerance` of the old point. The United States wage is a median (the source's own choice); the others are means.
 const perPull = (price, units, unitsPerPull) => price / (units / unitsPerPull);
 const BLUE_ARCHIVE_TIERS = [[1500, 60], [4400, 179], [9900, 420], [15000, 660], [29000, 1350], [49000, 2300], [99000, 4800]].map(([won, pyroxene]) => perPull(won, pyroxene, 120));
 export const COMPARISON_SETUP = Object.freeze({
@@ -215,13 +215,16 @@ export function printed() {
   const g = i13();
   const d = pityDeadEnd();
   const c = comparison();
+  const bandsOf = (xs) => xs.map((x) => x.toFixed(2)).join(' / ');
+  const i2Setup = `bands ${bandsOf(I2_SETUP.bands.map((b) => Number(b) / Number(I2_SETUP.unit)))}, equal weights, ${String(I2_SETUP.unit).length - 1} decimals`;
+  const i13Setup = `bands ${bandsOf(I13_SETUP.bands.map((b) => b.base))}, members ${I13_SETUP.bands.map((b) => b.members).join(' / ')}, P = ${I13_SETUP.P}, ${I13_SETUP.shardsToTerminal} shards`;
   const check = `|SUM - 1| <= ${Number(I2_SETUP.toleranceUnits) / Number(I2_SETUP.unit)}`; // 1e-7, from the setup
   return [
-    { id: 'I2 pool 20', value: ` ${a.percent.toFixed(1)}%`, mark: ` pool 20 ตัวพัง ${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
-    { id: 'I2 pool 50', value: ` ${b.percent.toFixed(1)}%`, mark: ` pool 50 ตัวพัง ${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 20', value: ` ${a.percent.toFixed(1)}%`, mark: ` pool 20 ตัวพัง ${a.percent.toFixed(1)}%`, how: `${a.dead} of ${a.mixes} mixes break ${check}; ${i2Setup}`, site: rowI2, pages: RULES_PAGES },
+    { id: 'I2 pool 50', value: ` ${b.percent.toFixed(1)}%`, mark: ` pool 50 ตัวพัง ${b.percent.toFixed(1)}%`, how: `${b.dead} of ${b.mixes} mixes break ${check}; ${i2Setup}`, site: rowI2, pages: RULES_PAGES },
     { id: 'I9 pulls per pity fire', value: ` ${Math.round(n.pullsPerPityFire).toLocaleString('en-US')}`, how: `q = ${n.q}, P = ${n.P}: E[cycle] ${n.cycle.toFixed(4)} / reach ${n.reach.toExponential(4)}`, site: rowI9, pages: RULES_PAGES },
     { id: 'I10 rate jump', value: times(j.times), how: `${j.beforePercent.toFixed(3)}% to ${j.afterPercent.toFixed(3)}%, the two rates the source project recorded`, site: rowI10, pages: RULES_PAGES },
-    { id: 'I13 shorter game', value: times(g.shorterBy), how: `slowest character ${Math.max(...g.flat).toFixed(1)} pulls at shards ${I13_SETUP.flatShards.join('/')}, ${Math.max(...g.keyed).toFixed(1)} at ${I13_SETUP.keyedShards.join('/')} (keyed order ${g.keyed.map((x) => x.toFixed(1)).join(' / ')})`, site: rowI13, pages: RULES_PAGES },
+    { id: 'I13 shorter game', value: times(g.shorterBy), how: `slowest character ${Math.max(...g.flat).toFixed(1)} pulls at shards ${I13_SETUP.flatShards.join('/')}, ${Math.max(...g.keyed).toFixed(1)} at ${I13_SETUP.keyedShards.join('/')} (flat order ${g.flat.map((x) => x.toFixed(1)).join(' / ')}, keyed order ${g.keyed.map((x) => x.toFixed(1)).join(' / ')}); ${i13Setup}`, site: rowI13, pages: RULES_PAGES },
     { id: 'section 7 pulls before the forced draw', value: ` ${d.pullsBeforeForcedDraw} pull`, how: `P - 1 at P = ${d.P}`, site: lineNoPityMember, pages: DEPARTURE_PAGES },
     { id: 'section 5 mean', value: ` ${p.mean.toFixed(2)}%`, how: 'mean of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },
     { id: 'section 5 median', value: ` ${p.median.toFixed(2)}%`, mark: ` มัธยฐาน ${p.median.toFixed(2)}%`, how: 'median of the nine listed points', site: lineMeanMedian, pages: PRICE_PAGES },

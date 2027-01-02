@@ -126,7 +126,7 @@ test('--check exits 0 and prints a PASS summary against the shipped document', (
   const r = run(ENTRY, '--check');
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /SUM\(delivered\) = 1 exactly/);
-  assert.match(r.stdout, /pity-example: PASS \(21 figures at 42 claim lines\)/);
+  assert.match(r.stdout, /pity-example: PASS \(25 figures at 50 claim lines\)/);
 });
 
 test('--check still runs when the script is reached through a linked folder', (t) => {
@@ -136,7 +136,7 @@ test('--check still runs when the script is reached through a linked folder', (t
     try { fs.symlinkSync(HERE, link, 'junction'); } catch (e) { t.skip(`this machine cannot make a directory link (${e.code})`); return; }
     const r = run(path.join(link, 'pity-example.mjs'), '--check');
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /pity-example: PASS \(21 figures at 42 claim lines\)/);
+    assert.match(r.stdout, /pity-example: PASS \(25 figures at 50 claim lines\)/);
   } finally {
     // The link only, never what it points to: rmdir removes a junction, unlink a symlink.
     try { fs.rmdirSync(link); } catch { try { fs.unlinkSync(link); } catch { /* it was never made */ } }
@@ -185,7 +185,7 @@ test('--check exits 1 and names the figure when a page of a real tree prints ano
     const r = run(path.join(tmp, 'scripts', 'pity-example.mjs'), '--check');
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(r.stdout, /FAIL delivered epic in docs\/guides\/pricing-and-example\.md/);
-    assert.match(r.stdout, /pity-example: 2 FAIL of 42 claim lines/);
+    assert.match(r.stdout, /pity-example: 2 FAIL of 50 claim lines/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true }); // the folder this test made
   }
@@ -250,6 +250,18 @@ test('a pull count put back to the base rate, or a changed pool size, fails the 
       const missing = missingRows(ROWS, (p) => (p === page ? readDoc(p).replace(right, wrong) : readDoc(p)));
       assert.equal(missing.length, 1, `${page}: ${right} -> ${wrong}`);
       assert.equal(missing[0].file, page);
+    }
+  }
+});
+
+test('the base rates at seven decimals, as the chain is walked with them, are held on both pages', () => {
+  const rows = printed();
+  for (const [right, wrong] of [['0.0330000    3.3000 %', '0.0330001    3.3000 %'], ['0.0886663    8.8666 %', '0.0886660    8.8666 %'], ['0.2382337   23.8234 %', '0.2382340   23.8234 %'], ['0.6401000   64.0100 %', '0.6401000   64.0101 %']]) {
+    for (const page of ['GACHA-RATE-DESIGN-LOCK-PUBLIC.md', 'docs/guides/pricing-and-example.md']) {
+      assert.equal(readDoc(page).split(right).length, 2, `${page} prints "${right}" once`);
+      const missing = missingRows(rows, (p) => (p === page ? readDoc(p).replace(right, wrong) : readDoc(p)));
+      assert.equal(missing.length, 1, `${page}: ${right} -> ${wrong}`);
+      assert.match(missing[0].id, /seven decimals/);
     }
   }
 });

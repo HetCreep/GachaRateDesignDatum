@@ -330,3 +330,9 @@ test('a checked figure that changes places with any other number on its claim li
   }
   assert.ok(asked > 40, String(asked));
 });
+
+test('the lines of I2 and I13 name the inputs they are worked from', () => {
+  const how = (id) => printed().find((r) => r.id === id).how;
+  for (const id of ['I2 pool 20', 'I2 pool 50']) assert.match(how(id), /bands 0\.05 \/ 0\.25 \/ 0\.70, equal weights, 7 decimals/);
+  assert.match(how('I13 shorter game'), /flat order 424\.1 \/ 219\.2 \/ 78\.3, .*bands 0\.05 \/ 0\.25 \/ 0\.70, members 1 \/ 2 \/ 2, P = 30, 27 shards/);
+});
